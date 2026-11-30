@@ -14654,3 +14654,26 @@ body {
     min-width: 0;
   }
 }
+
+/* ===== PC 달력: 구글 캘린더처럼 화면 가로·세로를 꽉 채운다 ===== */
+@media (min-width: 1024px) {
+  .app.appCalendarWide {
+    max-width: none;
+    width: 100%;
+    padding: 12px 24px 12px;
+  }
+  /* 칸 높이 = (화면 높이 - 위쪽 메뉴·요일 줄) ÷ 주 수 */
+  .appCalendarWide .calendar .day {
+    min-height: max(90px, calc((100vh - var(--cal-head-h, 250px)) / var(--cal-weeks, 5)));
+  }
+  .appCalendarWide .calendar .schedule-chip {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.35;
+    padding: 1px 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -webkit-line-clamp: unset;
+  }
+}

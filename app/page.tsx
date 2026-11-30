@@ -5404,7 +5404,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="calendar">
+        <div className="calendar" style={{ "--cal-weeks": Math.ceil((first + monthDays) / 7) } as React.CSSProperties}>
           {weekdays.map(label => <div key={label} className="weekday">{label}</div>)}
           {cells}
         </div>
@@ -8826,7 +8826,7 @@ ${photo.memoText}
 
 
   return (
-    <main className={view === "info" ? "app appInfoWide" : "app"}>
+    <main className={view === "info" ? "app appInfoWide" : view === "calendar" ? "app appCalendarWide" : "app"}>
       {view === "calendar" && CalendarView()}
       {view === "diary" && DiaryView()}
       {view === "theme" && (
