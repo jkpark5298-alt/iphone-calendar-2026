@@ -3546,13 +3546,46 @@ export default function HomePage() {
     return makeImageDataUrl(dataUrl, 420, 0.7);
   }
 
+  /**
+   * 사진 목록을 이 기기(브라우저 저장소, 약 5MB)에 캐시한다.
+   * 서버에 올라간 사진은 서버가 원본이므로, 가득 차도 경고하지 않고 넘어간다.
+   * 가득 차면 서버에서 다시 받을 수 있는 다른 날짜의 사진 캐시를 비우고 한 번 더 시도한다.
+   */
   function setLocalStorageSafely(storageName: string, value: string) {
     try {
       localStorage.setItem(storageName, value);
       return true;
     } catch {
-      alert("사진 저장 공간이 부족합니다. 사진 수를 줄이거나 기존 사진을 삭제한 뒤 다시 시도해 주세요.");
-      return false;
+      freeReloadablePhotoCache(storageName);
+      try {
+        localStorage.setItem(storageName, value);
+        return true;
+      } catch (error) {
+        console.warn("기기 저장소가 가득 차 사진 캐시를 저장하지 못했습니다:", storageName, (error as Error)?.message);
+        return false;
+      }
+    }
+  }
+
+  /** 서버 주소만 담긴(= 서버에서 다시 받을 수 있는) 날짜별 사진 캐시를 지운다. 업로드 안 된 사진(data:)이 든 캐시는 남긴다. */
+  function freeReloadablePhotoCache(keepKey: string) {
+    try {
+      const removable: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const name = localStorage.key(i);
+        if (!name || name === keepKey) continue;
+        if (!/^iphone-diary-\d{4}-(photos|infoPhotos)-\d{2}-\d{2}$/.test(name)) continue;
+        const raw = localStorage.getItem(name) || "";
+        if (!raw.includes("data:")) removable.push(name);
+      }
+      // 대표 사진 맵은 서버 값으로 다시 채워지므로, 예전 data: 썸네일이 쌓였으면 비운다
+      if (isSupabaseConfigured && keepKey !== "iphone-diary-2026-calendar-photos") {
+        const reps = localStorage.getItem("iphone-diary-2026-calendar-photos") || "";
+        if (reps.includes("data:")) removable.push("iphone-diary-2026-calendar-photos");
+      }
+      removable.forEach(name => localStorage.removeItem(name));
+    } catch {
+      /* 정리 실패는 무시 */
     }
   }
 
@@ -4625,7 +4658,11 @@ export default function HomePage() {
     setPhotos(nextPhotos);
     setCalendarPhotos(nextCalendarPhotos);
     setCalendarPhotoIndexes(nextCalendarPhotoIndexes);
-    savePhotos(currentMonth, currentDay, nextPhotosForDay, nextCalendarPhotos, nextCalendarPhotoIndexes, currentYear);
+    const savedLocally = savePhotos(currentMonth, currentDay, nextPhotosForDay, nextCalendarPhotos, nextCalendarPhotoIndexes, currentYear);
+    // 서버에 못 올라가 이 기기에만 있어야 하는 사진인데 기기에도 못 넣은 경우에만 알린다
+    if (!savedLocally && newItems.some(item => item.url.startsWith("data:"))) {
+      alert("사진을 서버에 올리지 못했고, 이 기기 저장 공간도 가득 차 사진을 보관하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 넣어 주세요.");
+    }
   }
 
   async function addPhotos(event: ChangeEvent<HTMLInputElement>) {
