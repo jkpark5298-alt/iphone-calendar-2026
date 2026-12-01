@@ -43,6 +43,9 @@ export type AlbumViewerSlide = {
   sortMs: number;
 };
 
+/** 자동 재생: 사진을 넘기는 간격 */
+const AUTO_ADVANCE_MS = 3000;
+
 type SortDir = "asc" | "desc";
 
 function usableExifPlaceName(photo: { exifPlaceName?: string }): string {
@@ -408,7 +411,7 @@ export function Chapter3AlbumFullscreenViewer({
         }
         return base + 1;
       });
-    }, 3500);
+    }, AUTO_ADVANCE_MS);
     return () => window.clearTimeout(timer);
   }, [playing, safeIndex, slides.length]);
 

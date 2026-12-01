@@ -321,7 +321,7 @@ export function Chapter3SavedAlbumList({
                       setViewerAlbumId(album.id);
                     }}
                   >
-                    앨범
+                    ▶ 보기
                   </button>
                   {variant === "saved" && onEdit && (
                     <button type="button" className="secondaryButton" onClick={() => onEdit(album)}>
