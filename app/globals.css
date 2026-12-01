@@ -13004,7 +13004,7 @@ body {
 
 @media (min-width: 1024px) {
   .app.appInfoWide {
-    max-width: 1480px;
+    max-width: none;
     padding: 22px 28px 40px;
   }
 
@@ -14675,5 +14675,18 @@ body {
     overflow: hidden;
     text-overflow: ellipsis;
     -webkit-line-clamp: unset;
+  }
+}
+
+/* PC 일기장·테마: 화면 가로 전체 사용 */
+@media (min-width: 1024px) {
+  .app.appFullWide {
+    max-width: none;
+    width: 100%;
+    padding: 16px 28px 40px;
+  }
+  .appFullWide .diary-main-textarea,
+  .appFullWide .diary-photo-panel {
+    min-height: max(520px, calc(100vh - 360px));
   }
 }

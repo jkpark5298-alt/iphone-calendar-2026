@@ -8826,7 +8826,7 @@ ${photo.memoText}
 
 
   return (
-    <main className={view === "info" ? "app appInfoWide" : view === "calendar" ? "app appCalendarWide" : "app"}>
+    <main className={view === "info" ? "app appInfoWide" : view === "calendar" ? "app appCalendarWide" : view === "diary" || view === "theme" ? "app appFullWide" : "app"}>
       {view === "calendar" && CalendarView()}
       {view === "diary" && DiaryView()}
       {view === "theme" && (
