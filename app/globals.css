@@ -14681,12 +14681,29 @@ body {
 /* PC 일기장·테마: 화면 가로 전체 사용 */
 @media (min-width: 1024px) {
   .app.appFullWide {
-    max-width: none;
+    /* 글줄이 너무 길어지지 않도록 일기장·테마는 최대 폭을 둔다 */
+    max-width: 1400px;
     width: 100%;
     padding: 16px 28px 40px;
   }
   .appFullWide .diary-main-textarea,
   .appFullWide .diary-photo-panel {
     min-height: max(520px, calc(100vh - 360px));
+  }
+}
+
+/* PC 포토북 인덱스: 카드를 여러 열로, 사진 높이는 고정 (한 장이 화면을 덮지 않게) */
+@media (min-width: 1024px) {
+  .pbIndexList {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: 12px;
+  }
+  .pbIndexCard {
+    height: 230px;
+  }
+  .pbIndexCardPhoto {
+    height: 230px;
+    min-height: 0;
   }
 }
