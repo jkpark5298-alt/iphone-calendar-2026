@@ -141,9 +141,23 @@ function ensureResizeControl(frame: HTMLElement) {
   paintResizeHandle(frame, "both");
 }
 
+/** 지금 사진 폭이 편집 칸 폭의 몇 %인지 (25·50·75·100 중 가장 가까운 값, 모르면 0) */
+function currentSizePercent(frame: HTMLElement) {
+  const editor = frame.closest(".generalInfoRichTextEditor") as HTMLElement | null;
+  if (!editor || frameInImageRow(frame)) return 0;
+  if (frame.dataset.resized !== "1") return 100;
+  const width = parseFloat(frame.style.getPropertyValue(INLINE_IMG_WIDTH_VAR));
+  if (!Number.isFinite(width)) return 0;
+  const ratio = (width / editorContentWidth(editor)) * 100;
+  const near = [25, 50, 75, 100].reduce((a, b) => (Math.abs(b - ratio) < Math.abs(a - ratio) ? b : a));
+  return Math.abs(near - ratio) <= 3 ? near : 0;
+}
+
 function refreshImageTools(frame: HTMLElement) {
   const tools = frame.querySelector(`:scope > .${INLINE_IMG_TOOLS_CLASS}`);
   if (!tools) return;
+  // 사진이 작으면 도구 막대가 사진을 가리므로 사진 위쪽에 띄운다
+  tools.setAttribute("data-above", frame.getBoundingClientRect().width < 520 ? "1" : "0");
   const resize = tools.querySelector('[data-act="resize"]');
   const pair = tools.querySelector('[data-act="pair"]');
   const resizing = frame.classList.contains(INLINE_IMG_RESIZE_MODE_CLASS);
@@ -151,6 +165,14 @@ function refreshImageTools(frame: HTMLElement) {
   if (pair) pair.textContent = frameInImageRow(frame) ? "1열로" : "2열로";
   const rep = tools.querySelector('[data-act="rep"]');
   if (rep) rep.textContent = "★ 대표";
+  const currentPct = currentSizePercent(frame);
+  for (const pct of [25, 50, 75, 100]) {
+    const button = tools.querySelector(`[data-act="w${pct}"]`);
+    if (!button) continue;
+    button.textContent = `${pct}%`;
+    button.setAttribute("title", pct === 100 ? "편집 칸 폭에 맞춤(기본)" : `편집 칸 폭의 ${pct}%`);
+    (button as HTMLElement).classList.toggle("is-current", pct === currentPct);
+  }
 }
 
 function ensureImageTools(frame: HTMLElement) {
@@ -158,15 +180,17 @@ function ensureImageTools(frame: HTMLElement) {
   if (!tools) {
     tools = document.createElement("span");
     tools.className = INLINE_IMG_TOOLS_CLASS;
-    // "rep"(캘린더 대표 사진)은 일기장 편집 칸(data-rep-photo)에서만 보인다.
-    for (const act of ["resize", "pair", "rep"]) {
-      const button = document.createElement("span");
-      button.className = INLINE_IMG_TOOL_CLASS;
-      button.dataset.act = act;
-      button.setAttribute("role", "button");
-      tools.appendChild(button);
-    }
     frame.appendChild(tools);
+  }
+  // "rep"(캘린더 대표 사진)은 일기장 편집 칸(data-rep-photo)에서만 보인다.
+  // w25~w100: 편집 칸 폭 대비 크기 버튼 (끌지 않고 한 번에 크기 맞추기)
+  for (const act of ["resize", "pair", "w25", "w50", "w75", "w100", "rep"]) {
+    if (tools.querySelector(`[data-act="${act}"]`)) continue;
+    const button = document.createElement("span");
+    button.className = INLINE_IMG_TOOL_CLASS;
+    button.dataset.act = act;
+    button.setAttribute("role", "button");
+    tools.appendChild(button);
   }
   tools.setAttribute("contenteditable", "false");
   refreshImageTools(frame);
@@ -408,6 +432,26 @@ function bindInlineImageResize(editor: HTMLElement) {
           }
           selectFrame(frame);
           refreshImageTools(frame);
+        } else if (/^w(25|50|75|100)$/.test(tool.dataset.act || "")) {
+          // 편집 칸 폭 대비 크기 (2열 안의 사진은 칸 폭을 따르므로 제외)
+          exitResizeMode();
+          if (frameInImageRow(frame)) return;
+          const pct = Number((tool.dataset.act || "").slice(1));
+          const img = frame.querySelector("img");
+          if (pct >= 100) {
+            clearInlineImageDisplaySize(frame);
+          } else if (img) {
+            const maxWidth = editorContentWidth(editor);
+            const width = clampInlineImageWidth((maxWidth * pct) / 100, maxWidth);
+            const ratio =
+              img.naturalWidth > 0 && img.naturalHeight > 0
+                ? img.naturalHeight / img.naturalWidth
+                : img.getBoundingClientRect().height / Math.max(1, img.getBoundingClientRect().width);
+            applyInlineImageDisplaySize(frame, width, clampInlineImageHeight(width * ratio));
+          }
+          selectFrame(frame);
+          refreshImageTools(frame);
+          editor.dispatchEvent(new Event("input", { bubbles: true }));
         } else if (tool.dataset.act === "pair") {
           exitResizeMode();
           if (toggleImagePair(editor, frame)) editor.dispatchEvent(new Event("input", { bubbles: true }));
@@ -422,7 +466,10 @@ function bindInlineImageResize(editor: HTMLElement) {
       const frame = target?.closest(INLINE_IMG_FRAME_SELECTOR) as HTMLElement | null;
       const activeFrame = frame && editor.contains(frame) && frame.querySelector("img") ? frame : null;
       if (exitResizeMode(activeFrame)) editor.dispatchEvent(new Event("input", { bubbles: true }));
-      if (activeFrame) selectFrame(activeFrame);
+      if (activeFrame) {
+        selectFrame(activeFrame);
+        refreshImageTools(activeFrame);
+      }
     },
     { capture: true, signal },
   );

@@ -14707,3 +14707,31 @@ body {
     min-height: 0;
   }
 }
+
+/* 사진 도구 막대: 크기(25~100%) 버튼 */
+.generalInfoRichTextEditor .is-image-selected > .rich-inline-img-tools {
+  flex-wrap: wrap !important;
+  justify-content: center !important;
+  max-width: calc(100% - 16px) !important;
+}
+.generalInfoRichTextEditor .rich-inline-img-tool[data-act^="w"] {
+  padding: 0 9px !important;
+  font-size: 12px !important;
+  background: rgba(51, 65, 85, 0.88) !important;
+}
+.generalInfoRichTextEditor .rich-inline-img-tool[data-act^="w"].is-current {
+  background: #0284c7 !important;
+}
+/* 2열 묶음 안의 사진은 칸 폭을 따르므로 크기 버튼을 숨긴다 */
+.generalInfoRichTextEditor .rich-inline-img-row .rich-inline-img-tool[data-act^="w"] {
+  display: none !important;
+}
+.generalInfoRichTextEditor .is-image-selected > .rich-inline-img-tools[data-above="1"] {
+  top: auto !important;
+  bottom: calc(100% + 6px) !important;
+  left: 0 !important;
+  transform: none !important;
+  width: max-content !important;
+  max-width: none !important;
+  flex-wrap: nowrap !important;
+}
