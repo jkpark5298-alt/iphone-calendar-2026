@@ -2726,6 +2726,7 @@
 }
 
 .personalAlbumRoot .chapter3AlbumViewerMemo {
+  margin: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2739,15 +2740,13 @@
   color: #94a3b8;
 }
 
-.personalAlbumRoot .chapter3AlbumViewerMemoInput {
+.personalAlbumRoot .chapter3AlbumViewerMemoText {
   flex: 1;
   min-width: 0;
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(15, 23, 42, 0.92);
   color: #f8fafc;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 14px;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .personalAlbumRoot .chapter3AlbumViewerStrip {

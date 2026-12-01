@@ -34,7 +34,6 @@ export function Chapter3SavedAlbumList({
   onRestore,
   onRestoreAll,
   onUpdateTitle,
-  onUpdatePhotoMemo,
   onSharePdf,
   onSaveFullBackup,
   onSaveAllFullBackup,
@@ -56,7 +55,6 @@ export function Chapter3SavedAlbumList({
   onRestore?: (id: string) => void;
   onRestoreAll?: () => void;
   onUpdateTitle?: (id: string, title: string) => void;
-  onUpdatePhotoMemo?: (albumId: string, photoId: string, memo: string) => void;
   onSharePdf?: (album: SavedTravelAlbum) => void | Promise<void>;
   onSaveFullBackup?: (
     album: SavedTravelAlbum,
@@ -414,11 +412,6 @@ export function Chapter3SavedAlbumList({
             setViewerAlbumId(null);
             setViewerStartPhotoId(null);
           }}
-          onUpdateMemo={
-            onUpdatePhotoMemo
-              ? (photoId, memo) => onUpdatePhotoMemo(viewerAlbum.id, photoId, memo)
-              : undefined
-          }
         />
       )}
 

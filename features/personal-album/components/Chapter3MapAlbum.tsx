@@ -65,6 +65,7 @@ import { parseManualTripIdFromPlanId } from "../utils/chapter3Utils";
 import { Chapter3ManualPlanEditor } from "./Chapter3ManualPlanEditor";
 import { Chapter3DayPhotoLocationMap, Chapter3PhotoAlbumPanel } from "./Chapter3PhotoAlbumPanel";
 import { Chapter3SavedAlbumList } from "./Chapter3SavedAlbumList";
+import { Chapter3AlbumFullscreenViewer } from "./Chapter3AlbumFullscreenViewer";
 import { useTravelDiarySavedAlbums } from "../hooks/useTravelDiarySavedAlbums";
 import { formatDateSlash, resolveAlbumDayDateIso, sortAlbumDaysByDate } from "../utils/albumDateUtils";
 import { openTravelAlbumPdfWindow } from "../utils/albumPdfUtils";
@@ -137,6 +138,8 @@ export function Chapter3MapAlbum({
   const [albumView, setAlbumView] = useState<AlbumTabView>("library");
   const [libraryFilter, setLibraryFilter] = useState<AlbumLibraryFilter>("saved");
   const [editingSavedAlbumId, setEditingSavedAlbumId] = useState<string | null>(null);
+  /** 편집 화면의 「▶ 보기」: 저장하지 않은 현재 편집 내용으로 만든 미리보기용 앨범 */
+  const [previewAlbum, setPreviewAlbum] = useState<SavedTravelAlbum | null>(null);
   /** 편집기 사진이 실제로 불러온 앨범 id — 다른 앨범 내용이 이 앨범에 자동 저장되지 않게 */
   const editorAlbumIdRef = useRef<string | null>(null);
   /** 동기화 중 목록에서 잠깐 빠져도 편집 중인 앨범을 다시 저장할 수 있게 마지막 모습을 기억 */
@@ -592,6 +595,27 @@ export function Chapter3MapAlbum({
       isPersonalAlbum,
     ],
   );
+
+  const openAlbumPreview = useCallback(() => {
+    const hasPhotos = chapter3State.albumDays.some((day) =>
+      day.places.some((place) => place.photos.length > 0),
+    );
+    if (!hasPhotos) {
+      showPasteHint("⚠️ 사진을 올린 뒤에 볼 수 있습니다.");
+      return;
+    }
+    const now = new Date().toISOString();
+    setPreviewAlbum({
+      id: "__preview__",
+      title: albumTitleDraft.trim() || defaultAlbumTitle,
+      status: "draft",
+      kind: isPersonalAlbum ? "personal" : "travel",
+      sourcePlanId: "",
+      days: withResolvedPlaceDescriptions(chapter3State.albumDays),
+      createdAt: now,
+      updatedAt: now,
+    });
+  }, [chapter3State.albumDays, albumTitleDraft, defaultAlbumTitle, isPersonalAlbum, showPasteHint]);
 
   const handleEditSavedAlbum = useCallback(
     (album: SavedTravelAlbum) => {
@@ -2151,9 +2175,6 @@ export function Chapter3MapAlbum({
       if (editingSavedAlbumId === id) setAlbumTitleDraft(title);
       showPasteHint("✏️ 앨범 제목을 수정했습니다.");
     },
-    onUpdatePhotoMemo: (albumId: string, photoId: string, memo: string) => {
-      savedAlbums.updateAlbumPhotoMemo(albumId, photoId, memo);
-    },
     onSaveFullBackup: async (
       album: SavedTravelAlbum,
       onProgress: (done: number, total: number) => void,
@@ -2653,6 +2674,13 @@ export function Chapter3MapAlbum({
               <div className="chapter3AlbumSaveActions">
                 <button
                   type="button"
+                  className="secondaryButton chapter3AlbumViewerButton"
+                  onClick={openAlbumPreview}
+                >
+                  ▶ 보기
+                </button>
+                <button
+                  type="button"
                   className="secondaryButton"
                   onClick={() => handleSaveAlbum("draft", { stay: true })}
                 >
@@ -2671,6 +2699,15 @@ export function Chapter3MapAlbum({
                 <p className="chapter3Muted">{savedAlbums.storageStatus}</p>
               )}
             </div>
+          )}
+
+          {previewAlbum && (
+            <Chapter3AlbumFullscreenViewer
+              key="album-preview"
+              album={previewAlbum}
+              enableYearFilter={isPersonalAlbum}
+              onClose={() => setPreviewAlbum(null)}
+            />
           )}
 
           {forceAlbumEdit || usePlaceAlbumEditor || personalOnly ? (

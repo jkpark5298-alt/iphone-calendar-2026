@@ -237,13 +237,11 @@ function stripIndexAtCenter(
 export function Chapter3AlbumFullscreenViewer({
   album,
   onClose,
-  onUpdateMemo,
   startPhotoId,
   enableYearFilter = false,
 }: {
   album: SavedTravelAlbum;
   onClose: () => void;
-  onUpdateMemo?: (photoId: string, memo: string) => void;
   /** 지정하면 그 사진부터 열고 자동 재생은 꺼 둡니다. */
   startPhotoId?: string;
   /** 개인 앨범 — 년도별 필터 */
@@ -278,7 +276,6 @@ export function Chapter3AlbumFullscreenViewer({
   const [index, setIndex] = useState(startIndex);
   const [autoPlay, setAutoPlay] = useState(!startPhotoId);
   const [paused, setPaused] = useState(false);
-  const [memoDrafts, setMemoDrafts] = useState<Record<string, string>>({});
   const touchRef = useRef<{ x: number; y: number } | null>(null);
   const ignoreClickRef = useRef(false);
   const photoButtonRef = useRef<HTMLButtonElement>(null);
@@ -288,15 +285,13 @@ export function Chapter3AlbumFullscreenViewer({
   const programmaticScrollRef = useRef(false);
   const indexSourceRef = useRef<"nav" | "strip">("nav");
   const safeIndexRef = useRef(0);
-  const memoTimerRef = useRef<number | null>(null);
-  const pendingMemoRef = useRef<{ id: string; value: string } | null>(null);
-  const onUpdateMemoRef = useRef(onUpdateMemo);
   const [captionBox, setCaptionBox] = useState({ top: 10, left: 10, maxWidth: 280 });
 
   const safeIndex = slides.length === 0 ? 0 : Math.min(index, slides.length - 1);
   const slide = slides[safeIndex];
   const atEnd = slides.length === 0 || safeIndex >= slides.length - 1;
-  const memoDraft = slide ? (memoDrafts[slide.id] ?? slide.memo) : "";
+  /** 메모는 읽기 전용으로만 보여 준다 (수정은 앨범 편집 화면에서) */
+  const memoText = slide?.memo.trim() ?? "";
   const playing = autoPlay && !paused && !mapOpen;
   safeIndexRef.current = safeIndex;
 
@@ -310,10 +305,6 @@ export function Chapter3AlbumFullscreenViewer({
     const inView = gpsPhotos.filter((photo) => filteredIds.has(photo.id));
     return inView.length > 0 ? inView : [current];
   }, [album, gpsPhotos, slide, slides]);
-
-  useEffect(() => {
-    onUpdateMemoRef.current = onUpdateMemo;
-  }, [onUpdateMemo]);
 
   const pendingKeepIdRef = useRef<string | null>(null);
 
@@ -368,48 +359,13 @@ export function Chapter3AlbumFullscreenViewer({
     };
   }, [slide?.src]);
 
-  const persistMemo = useCallback((photoId: string, value: string) => {
-    onUpdateMemoRef.current?.(photoId, value);
-  }, []);
-
-  const flushMemo = useCallback((photoId: string, value: string) => {
-    if (memoTimerRef.current != null) {
-      window.clearTimeout(memoTimerRef.current);
-      memoTimerRef.current = null;
-    }
-    pendingMemoRef.current = null;
-    persistMemo(photoId, value);
-  }, [persistMemo]);
-
-  const scheduleMemo = useCallback((photoId: string, value: string) => {
-    setMemoDrafts((prev) => ({ ...prev, [photoId]: value }));
-    pendingMemoRef.current = { id: photoId, value };
-    if (memoTimerRef.current != null) window.clearTimeout(memoTimerRef.current);
-    memoTimerRef.current = window.setTimeout(() => {
-      memoTimerRef.current = null;
-      pendingMemoRef.current = null;
-      persistMemo(photoId, value);
-    }, 350);
-  }, [persistMemo]);
-
-  useEffect(() => {
-    return () => {
-      if (memoTimerRef.current != null) window.clearTimeout(memoTimerRef.current);
-      const pending = pendingMemoRef.current;
-      if (pending) onUpdateMemoRef.current?.(pending.id, pending.value);
-    };
-  }, []);
-
   useEffect(() => {
     if (!playing || slides.length === 0) return;
     const timer = window.setTimeout(() => {
       setIndex((current) => {
         const base = Math.min(current, slides.length - 1);
-        if (base >= slides.length - 1) {
-          setPaused(true);
-          return base;
-        }
-        return base + 1;
+        // 마지막 사진 다음에는 처음으로 돌아가 반복 재생한다
+        return base >= slides.length - 1 ? 0 : base + 1;
       });
     }, AUTO_ADVANCE_MS);
     return () => window.clearTimeout(timer);
@@ -697,40 +653,25 @@ export function Chapter3AlbumFullscreenViewer({
                   type="button"
                   className="chapter3AlbumViewerPhotoButton"
                   onClick={onPhotoClick}
-                  aria-label={playing ? "일시정지하고 메모 입력" : paused ? "사진" : "다음 사진"}
+                  aria-label={playing ? "일시정지" : paused ? "사진" : "다음 사진"}
                 >
                   <img ref={photoRef} src={slide.src} alt={slide.alt} draggable={false} />
                   <AlbumViewerLocation slide={slide} style={captionBox} />
-                  {memoDraft.trim() ? (
-                    <span className="chapter3AlbumViewerMemoChip" title={memoDraft}>
-                      {memoDraft.trim()}
+                  {memoText ? (
+                    <span className="chapter3AlbumViewerMemoChip" title={memoText}>
+                      {memoText}
                     </span>
                   ) : null}
                 </button>
               </div>
             </div>
           </div>
-          <label className="chapter3AlbumViewerMemo">
-            <span className="chapter3AlbumViewerMemoLabel">메모</span>
-            <input
-              className="chapter3AlbumViewerMemoInput"
-              type="text"
-              value={memoDraft}
-              placeholder="사진 메모 (예: 공항 도착)"
-              onChange={(event) => scheduleMemo(slide.id, event.target.value)}
-              onFocus={() => {
-                setAutoPlay(false);
-                setPaused(true);
-              }}
-              onBlur={() => flushMemo(slide.id, memoDraft)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  (event.target as HTMLInputElement).blur();
-                }
-              }}
-            />
-          </label>
+          {memoText ? (
+            <p className="chapter3AlbumViewerMemo" aria-label="사진 메모">
+              <span className="chapter3AlbumViewerMemoLabel">메모</span>
+              <span className="chapter3AlbumViewerMemoText">{memoText}</span>
+            </p>
+          ) : null}
           {slides.length > 0 && (
             <div
               ref={stripRef}
