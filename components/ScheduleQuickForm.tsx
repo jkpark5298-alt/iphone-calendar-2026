@@ -3,6 +3,7 @@
 import React from "react";
 import { REMIND_OPTIONS } from "../lib/pushSchedule";
 import { lunarParts } from "../lib/lunar";
+import { imageFilesFromClipboard } from "../lib/compressImageFile";
 
 export type ScheduleQuickNotice = { state: "saving" | "saved" | "error" | "invalid" | "info"; text: string } | null;
 
@@ -21,6 +22,8 @@ export function ScheduleQuickForm({
   remind,
   onRemind,
   footer,
+  extras,
+  onPasteFiles,
   color,
   onColor,
   colors,
@@ -47,6 +50,10 @@ export function ScheduleQuickForm({
   onRemind: (value: string) => void;
   /** 폼 맨 아래에 붙일 내용(알림 켜기 버튼 등) */
   footer?: React.ReactNode;
+  /** 저장 버튼 위에 붙일 내용(메모·사진 칸 등) */
+  extras?: React.ReactNode;
+  /** 폼 안에서 사진을 붙여넣으면(Ctrl+V) 호출된다 */
+  onPasteFiles?: (files: File[]) => void;
   color: string;
   onColor: (value: string) => void;
   colors: { value: string; label: string }[];
@@ -59,7 +66,19 @@ export function ScheduleQuickForm({
 }) {
   const noticeColor = notice?.state === "error" || notice?.state === "invalid" ? "#c0392b" : notice?.state === "saved" ? "#2e7d32" : "#7a8594";
   return (
-    <div className="scheduleQuick">
+    <div
+      className="scheduleQuick"
+      onPaste={
+        onPasteFiles
+          ? (event) => {
+              const files = imageFilesFromClipboard(event.clipboardData);
+              if (!files.length) return;
+              event.preventDefault();
+              onPasteFiles(files);
+            }
+          : undefined
+      }
+    >
       <input
         ref={titleRef}
         className="scheduleQuickTitle"
@@ -158,6 +177,7 @@ export function ScheduleQuickForm({
         </label>
         <span className="scheduleQuickHint">시간 없는 일정은 오전 9시 기준</span>
       </div>
+      {extras}
       <div className="scheduleQuickActions">
         <button type="button" className="scheduleQuickSubmit" onClick={onSubmit}>
           {editing ? "수정 저장" : "저장하고 계속 입력"}

@@ -30,6 +30,7 @@ import { readClipboardImageFiles, runCollectRichCommand } from "../lib/collectRi
 import { CollectFormatToolbar } from "../components/CollectFormatToolbar";
 import { CollectWhiteCell } from "../components/CollectWhiteCell";
 import { ScheduleQuickForm, type ScheduleQuickNotice } from "../components/ScheduleQuickForm";
+import { ScheduleExtras, MAX_SCHEDULE_PHOTOS, type SchedulePhoto } from "../components/ScheduleExtras";
 import { addDaysToYmd, daysBetweenYmd, scheduleOccursOn } from "../lib/scheduleOccurrence";
 import { lunarLabel } from "../lib/lunar";
 import { getDualPairLabel } from "../lib/pairLabel";
@@ -141,7 +142,27 @@ type ScheduleItem = {
   color: ScheduleColor;
   /** 알림: "" 없음 / at 정시 / 10m / 1h / 1d (전날 저녁 8시) */
   remind?: string;
+  /** 추가 사항 메모 (calendar_schedules.memo) */
+  memo?: string;
+  /** 붙인 사진 (calendar_schedules.photos, 파일은 diary-photos/schedules/…) */
+  photos?: { url: string; path: string }[];
 };
+
+/** DB에서 읽은 photos 값(배열 또는 JSON 글자)을 사진 목록으로 바꾼다. */
+function normalizeSchedulePhotos(value: unknown): { url: string; path: string }[] {
+  let list: unknown = value;
+  if (typeof list === "string") {
+    try {
+      list = JSON.parse(list);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  return list
+    .map(item => ({ url: String((item as { url?: unknown })?.url || ""), path: String((item as { path?: unknown })?.path || "") }))
+    .filter(item => /^https?:\/\//i.test(item.url));
+}
 type InfoTextCard = {
   id: string;
   content: string;
@@ -632,6 +653,11 @@ export default function HomePage() {
   const [scheduleColor, setScheduleColor] = useState<ScheduleColor>("yellow");
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
   const [scheduleRemind, setScheduleRemind] = useState("");
+  const [scheduleMemo, setScheduleMemo] = useState("");
+  const [schedulePhotos, setSchedulePhotos] = useState<SchedulePhoto[]>([]);
+  /** DB에 memo·photos 열이 있는지: null 확인 중 / false 없음(SQL 필요) / true 사용 가능 */
+  const [scheduleExtrasReady, setScheduleExtrasReady] = useState<boolean | null>(null);
+  const scheduleSavingRef = useRef(false);
   const [scheduleNotice, setScheduleNotice] = useState<ScheduleQuickNotice>(null);
   const [diaryScheduleFormOpen, setDiaryScheduleFormOpen] = useState(false);
   /** 일기장의 "일정" 박스를 펼쳤는지. 평소에는 한 줄 요약만 보인다. */
@@ -1470,6 +1496,8 @@ export default function HomePage() {
         endTime: row.end_time ?? "",
         repeat: row.repeat || "없음",
         remind: row.remind || "",
+        ...(typeof row.memo === "string" && row.memo ? { memo: row.memo } : {}),
+        ...(normalizeSchedulePhotos(row.photos).length ? { photos: normalizeSchedulePhotos(row.photos) } : {}),
         color: ["yellow", "blue", "red", "green", "lightGreen", "orange", "navy", "purple", "gray", "white"].includes(color) ? color : "yellow",
       };
       nextSchedules[scheduleKey] = [...(nextSchedules[scheduleKey] || []), item];
@@ -1512,6 +1540,9 @@ export default function HomePage() {
         color: item.color || "yellow",
         // remind 열은 알림 SQL을 실행한 뒤에만 있으므로, 값이 있을 때만 보낸다.
         ...(item.remind ? { remind: item.remind } : {}),
+        // memo·photos 열도 SQL을 실행한 뒤에만 있으므로, 값이 있을 때만 보낸다.
+        ...(item.memo ? { memo: item.memo } : {}),
+        ...(item.photos?.length ? { photos: item.photos } : {}),
         updated_at: new Date().toISOString(),
       }));
     });
@@ -1544,7 +1575,22 @@ export default function HomePage() {
     rows.forEach(row => {
       const old = remoteById.get(row.schedule_id);
       if (!old) toInsert.push(row);
-      else if (compared.some(field => String(old[field] ?? "") !== String(row[field] ?? ""))) toUpdate.push({ id: String(old.id), row: !row.remind && "remind" in old ? { ...row, remind: "" } : row });
+      else if (
+        compared.some(field => String(old[field] ?? "") !== String(row[field] ?? "")) ||
+        String(old.memo ?? "") !== String(row.memo ?? "") ||
+        JSON.stringify(old.photos ?? []) !== JSON.stringify(row.photos ?? [])
+      ) {
+        // 비운 값은 열이 있을 때만 서버에서도 비운다
+        toUpdate.push({
+          id: String(old.id),
+          row: {
+            ...row,
+            ...(!row.remind && "remind" in old ? { remind: "" } : {}),
+            ...(!row.memo && "memo" in old ? { memo: "" } : {}),
+            ...(!row.photos && "photos" in old ? { photos: [] } : {}),
+          },
+        });
+      }
     });
 
     if (toInsert.length) {
@@ -3153,6 +3199,25 @@ export default function HomePage() {
     }
   }
 
+  // 일정에 메모·사진을 붙이려면 calendar_schedules에 memo·photos 열이 있어야 한다 (SQL 실행 후 사용 가능).
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setScheduleExtrasReady(false);
+      return;
+    }
+    let cancelled = false;
+    void supabase
+      .from("calendar_schedules")
+      .select("memo, photos")
+      .limit(1)
+      .then(({ error }) => {
+        if (!cancelled) setScheduleExtrasReady(!error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     const loaded = loadSources();
     setExternalSources(loaded);
@@ -4427,8 +4492,63 @@ export default function HomePage() {
     setScheduleColor("yellow");
     setScheduleEndDate("");
     setScheduleRemind("");
+    clearScheduleExtras();
     scheduleCopySpanRef.current = 0;
     setEditingScheduleId(null);
+  }
+
+  /** 메모·사진 입력을 비운다 (아직 올리지 않은 사진 미리보기 주소도 해제). */
+  function clearScheduleExtras() {
+    setScheduleMemo("");
+    setSchedulePhotos(prev => {
+      prev.forEach(photo => { if (photo.file) URL.revokeObjectURL(photo.url); });
+      return [];
+    });
+  }
+
+  /** 일정에 붙일 사진을 추가한다 (저장할 때 서버에 올린다). */
+  function addSchedulePhotoFiles(files: File[]) {
+    const images = filterUploadImageFiles(files);
+    if (!images.length) return;
+    const room = MAX_SCHEDULE_PHOTOS - schedulePhotos.length;
+    if (room <= 0) {
+      setScheduleNotice({ state: "invalid", text: `사진은 한 일정에 ${MAX_SCHEDULE_PHOTOS}장까지 붙일 수 있습니다.` });
+      return;
+    }
+    const accepted = images.slice(0, room);
+    if (accepted.length < images.length) {
+      setScheduleNotice({ state: "info", text: `${MAX_SCHEDULE_PHOTOS}장까지만 붙일 수 있어 ${accepted.length}장만 추가했습니다.` });
+    }
+    setSchedulePhotos(prev => [...prev, ...accepted.map(file => ({ url: URL.createObjectURL(file), file }))].slice(0, MAX_SCHEDULE_PHOTOS));
+  }
+
+  function removeSchedulePhoto(index: number) {
+    setSchedulePhotos(prev => {
+      const target = prev[index];
+      if (target?.file) URL.revokeObjectURL(target.url);
+      return prev.filter((_, i) => i !== index);
+    });
+  }
+
+  /** 일정 사진 한 장을 diary-photos/schedules/<일정id>/ 에 올린다. 실패하면 null. */
+  async function uploadSchedulePhoto(file: File, scheduleId: string): Promise<{ url: string; path: string } | null> {
+    if (!isSupabaseConfigured || !supabase) return null;
+    try {
+      const small = await compressImageFile(file, { maxEdge: 1920, quality: 0.85, skipUnderBytes: 800_000 });
+      const ext = small.type === "image/png" ? "png" : small.type === "image/webp" ? "webp" : "jpg";
+      const path = `schedules/${scheduleId}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+      const { error } = await supabase.storage.from("diary-photos").upload(path, small, {
+        contentType: small.type || "image/jpeg",
+        cacheControl: "31536000",
+        upsert: false,
+      });
+      if (error) throw error;
+      const { data } = supabase.storage.from("diary-photos").getPublicUrl(path);
+      return { url: data.publicUrl, path };
+    } catch (error) {
+      console.warn("Supabase schedule photo upload error:", error instanceof Error ? error.message : error);
+      return null;
+    }
   }
 
   /** 날짜를 바꾸면(수정 중 종료일이 있으면) 종료일도 같은 만큼 옮긴다. */
@@ -4440,7 +4560,18 @@ export default function HomePage() {
     setScheduleStartDate(value);
   }
 
-  function addSchedule() {
+  /** 저장 버튼. 사진을 올리는 동안 다시 눌려도 한 번만 처리한다. */
+  async function addSchedule() {
+    if (scheduleSavingRef.current) return;
+    scheduleSavingRef.current = true;
+    try {
+      await addScheduleInner();
+    } finally {
+      scheduleSavingRef.current = false;
+    }
+  }
+
+  async function addScheduleInner() {
     const trimmedTitle = scheduleTitle.trim();
     if (!trimmedTitle) {
       setScheduleNotice({ state: "invalid", text: "일정 내용을 입력해 주세요." });
@@ -4455,7 +4586,7 @@ export default function HomePage() {
     // 수정이면 원래 일정을 모든 날짜에서 찾아 옮긴다(날짜를 바꿔도 사라지지 않게).
     let existing: ScheduleItem | undefined;
     if (editingScheduleId) {
-      for (const items of Object.values(schedules)) {
+      for (const items of Object.values(schedulesRef.current)) {
         existing = items.find(item => item.id === editingScheduleId);
         if (existing) break;
       }
@@ -4469,8 +4600,35 @@ export default function HomePage() {
       }
       endDate = scheduleEndDate;
     }
+    const scheduleId = editingScheduleId || `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    // 아직 올리지 않은 사진은 저장하기 전에 올린다. 하나라도 실패하면 저장하지 않고 입력을 그대로 둔다.
+    let finalPhotos = schedulePhotos;
+    if (schedulePhotos.some(photo => photo.file)) {
+      const pendingCount = schedulePhotos.filter(photo => photo.file).length;
+      setScheduleNotice({ state: "saving", text: `사진 ${pendingCount}장 올리는 중…` });
+      const uploaded = await Promise.all(
+        schedulePhotos.map(async (photo): Promise<SchedulePhoto> => {
+          if (!photo.file) return photo;
+          const result = await uploadSchedulePhoto(photo.file, scheduleId);
+          if (!result) return photo;
+          URL.revokeObjectURL(photo.url);
+          return result;
+        }),
+      );
+      finalPhotos = uploaded;
+      setSchedulePhotos(uploaded);
+      const failed = uploaded.filter(photo => photo.file).length;
+      if (failed > 0) {
+        setScheduleNotice({ state: "error", text: `사진 ${failed}장을 올리지 못했습니다. 인터넷 연결을 확인하고 다시 저장해 주세요. (입력한 내용은 그대로 있습니다)` });
+        return;
+      }
+    }
+    const savedPhotos = finalPhotos.filter(photo => photo.path).map(photo => ({ url: photo.url, path: photo.path as string }));
+    const trimmedMemo = scheduleMemo.trim();
+
     const scheduleData: ScheduleItem = {
-      id: editingScheduleId || `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: scheduleId,
       title: trimmedTitle,
       startDate: date,
       startTime: scheduleStartTime,
@@ -4479,10 +4637,13 @@ export default function HomePage() {
       repeat: scheduleRepeat,
       color: scheduleColor,
       remind: scheduleRemind,
+      ...(trimmedMemo ? { memo: trimmedMemo } : {}),
+      ...(savedPhotos.length ? { photos: savedPhotos } : {}),
     };
 
+    const currentSchedules = schedulesRef.current;
     const base: Record<string, ScheduleItem[]> = {};
-    for (const [scheduleKey, items] of Object.entries(schedules)) {
+    for (const [scheduleKey, items] of Object.entries(currentSchedules)) {
       const kept = editingScheduleId ? items.filter(item => item.id !== editingScheduleId) : items;
       if (kept.length) base[scheduleKey] = kept;
     }
@@ -4491,7 +4652,7 @@ export default function HomePage() {
     registerUndo({
       label: editingScheduleId ? "일정 수정" : "일정 추가",
       target: "schedules",
-      previousData: JSON.stringify(schedules),
+      previousData: JSON.stringify(currentSchedules),
     });
 
     const wasEditing = Boolean(editingScheduleId);
@@ -4509,6 +4670,7 @@ export default function HomePage() {
       setScheduleStartTime("");
       setScheduleRepeat("없음");
       setScheduleRemind("");
+      clearScheduleExtras();
     }
     window.setTimeout(() => scheduleTitleInputRef.current?.focus(), 0);
   }
@@ -4522,6 +4684,8 @@ export default function HomePage() {
     setScheduleColor(item.color || "yellow");
     setScheduleEndDate(item.endDate && item.startDate && item.endDate !== item.startDate ? item.endDate : "");
     setScheduleRemind(item.remind || "");
+    setScheduleMemo(item.memo || "");
+    setSchedulePhotos((item.photos || []).map(photo => ({ url: photo.url, path: photo.path })));
     scheduleCopySpanRef.current = 0;
     setScheduleNotice(null);
     setDiaryScheduleFormOpen(true);
@@ -4543,6 +4707,8 @@ export default function HomePage() {
     setScheduleColor(item.color || "yellow");
     setScheduleEndDate("");
     setScheduleRemind(item.remind || "");
+    setScheduleMemo(item.memo || "");
+    setSchedulePhotos((item.photos || []).map(photo => ({ url: photo.url, path: photo.path })));
     scheduleCopySpanRef.current = Math.max(0, daysBetweenYmd(item.startDate, item.endDate));
     setScheduleNotice({ state: "info", text: "복사했습니다 · 날짜를 바꿔 저장하세요" });
     setDiaryScheduleFormOpen(true);
@@ -5934,6 +6100,18 @@ export default function HomePage() {
         remind={scheduleRemind}
         onRemind={setScheduleRemind}
         footer={<PushToggle />}
+        extras={
+          <ScheduleExtras
+            ready={scheduleExtrasReady}
+            memo={scheduleMemo}
+            onMemo={setScheduleMemo}
+            photos={schedulePhotos}
+            onAddFiles={addSchedulePhotoFiles}
+            onRemovePhoto={removeSchedulePhoto}
+            onOpenPhoto={photo => window.open(photo.url, "_blank", "noopener")}
+          />
+        }
+        onPasteFiles={scheduleExtrasReady ? addSchedulePhotoFiles : undefined}
         color={scheduleColor}
         onColor={(value) => setScheduleColor(value as ScheduleColor)}
         colors={(Object.keys(scheduleColorLabels) as ScheduleColor[]).map(value => ({ value, label: scheduleColorLabels[value] }))}
@@ -5970,6 +6148,16 @@ export default function HomePage() {
                 <div>
                   <strong>{item.title}</strong>
                   <span>{describeScheduleMeta(item)}</span>
+                  {item.memo ? <p className="savedScheduleMemo">{item.memo}</p> : null}
+                  {item.photos?.length ? (
+                    <div className="savedScheduleThumbs">
+                      {item.photos.map(photo => (
+                        <button type="button" key={photo.path || photo.url} onClick={() => window.open(photo.url, "_blank", "noopener")} aria-label="사진 크게 보기">
+                          <img src={photo.url} alt="" loading="lazy" draggable={false} />
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="saved-schedule-actions">
                   <button type="button" onClick={() => editSchedule(item)}>수정</button>
