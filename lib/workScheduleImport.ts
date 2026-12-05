@@ -361,14 +361,26 @@ export async function importWorkScheduleFromFile(file: File): Promise<WorkSchedu
 
 /** 근무표 앱의 "같이 보기" 대상(탑승수속) */
 export const PARTNER_NAME = "김현숙";
-const PARTNER_SHIFT_CODES = new Set(["B7", "A5", "P", "D", "P6", "P7", "교육", "파견"]);
+const PARTNER_SHIFT_CODES = new Set([
+  "B7", "A5", "P", "D", "P6", "P7", "교육", "파견",
+  // 2026-12 추가
+  "A", "A53", "A63", "P#", "PE09", "L",
+]);
+/** 박종규 근무와 이름이 같은 코드. 일정 제목에 이름이 없을 때 김현숙 근무로 단정하지 않는다. */
+const OPS_SHARED_CODES = new Set(["A", "C", "당", "심야", "노조", "노교"]);
 /** 근무표 앱(SHIFT_TIME_LABELS)과 같은 근무 시간 */
 const PARTNER_SHIFT_TIMES: Record<string, [string, string]> = {
   B7: ["11:00", "20:00"],
   A5: ["05:40", "14:40"],
-  P: ["13:00", "22:00"],
+  P: ["13:00", "21:30"],
   D: ["05:00", "11:30"],
   P6: ["13:30", "22:30"],
+  A: ["06:30", "15:00"],
+  A53: ["05:30", "14:00"],
+  A63: ["06:00", "14:30"],
+  "P#": ["13:00", "22:00"],
+  PE09: ["14:30", "23:00"],
+  L: ["07:30", "19:30"],
 };
 
 export type PartnerShift = {
@@ -388,10 +400,16 @@ function summaryName(summary: string) {
   return summary.replace(/^👍\s*/u, "").match(/^([가-힣A-Za-z0-9]+)\s+/u)?.[1] || "";
 }
 
-/** 김현숙 일정인지: 이름이 김현숙이거나, 탑승수속 근무 코드(B7/A5/P/D/P6…)면 같이 보기 대상 */
+/**
+ * 김현숙 일정인지.
+ * - 제목에 사람 이름이 있으면 이름으로만 판단한다("박종규 A근무"는 김현숙 코드 A와 같아도 박종규 근무).
+ * - 이름이 없으면 탑승수속 근무 코드(B7/A5/P/D/P6…)로 판단하되, 박종규 근무와 같은 코드(A 등)는 제외한다.
+ */
 function isPartnerSummary(summary: string): boolean {
-  if (summaryName(summary) === PARTNER_NAME) return true;
-  return PARTNER_SHIFT_CODES.has(extractShiftFromSummary(summary));
+  const name = summaryName(summary);
+  if (/^[가-힣]{2,4}$/u.test(name)) return name === PARTNER_NAME;
+  const code = extractShiftFromSummary(summary);
+  return PARTNER_SHIFT_CODES.has(code) && !OPS_SHARED_CODES.has(code);
 }
 
 function padHm(hour: string, minute?: string) {
