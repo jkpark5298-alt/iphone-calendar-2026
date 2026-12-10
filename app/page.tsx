@@ -41,6 +41,7 @@ import { SlotImagePanel } from "../components/SlotImagePanel";
 import { ClassTagSelect } from "../components/ClassTagSelect";
 import { EntryLookup, plainSnippet, type LookupHit } from "../components/EntryLookup";
 import { ThemeBoard } from "../components/ThemeBoard";
+import { DriveStatusBadge } from "../components/DriveStatusBadge";
 import { appendHashtagToEditor } from "../lib/contentClass";
 import { HandwritingModal } from "../components/HandwritingModal";
 import { TextToImageModal } from "../components/TextToImageModal";
@@ -5477,6 +5478,7 @@ export default function HomePage() {
             <button type="button" className="pill-btn compact-pill calendar-nav-photo" onClick={() => openPhotoBook(currentMonth, currentDay)}>포토북</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-storage" aria-pressed={calendarStorageOpen} onClick={() => setCalendarStorageOpen(open => !open)}>보관량</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-search" aria-pressed={calendarSearchOpen} onClick={() => setCalendarSearchOpen(open => !open)}>검색</button>
+            <DriveStatusBadge />
           </div>
         </div>
 

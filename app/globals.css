@@ -14877,3 +14877,38 @@ body {
   object-fit: cover;
   display: block;
 }
+
+/* 구글 드라이브 연결 상태 표시 */
+.driveStatusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.driveStatusDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #9ca3af;
+  flex: 0 0 auto;
+}
+.driveStatusBadge.is-ok .driveStatusDot { background: #22c55e; }
+.driveStatusBadge.is-bad {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+.driveStatusBadge.is-bad .driveStatusDot { background: #ffffff; }
+/* 메뉴 줄에서는 맨 뒤에 놓는다 */
+.calendar-app-nav .driveStatusBadge {
+  order: 99;
+}
