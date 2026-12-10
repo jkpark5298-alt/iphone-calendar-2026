@@ -260,11 +260,6 @@ async function migrateAlbum(
   }
   if (ready.length === 0) return unchanged;
 
-  const archiveBytes = ready.reduce((sum, item) => sum + item.size, 0);
-  const used = await measureStorageBytes();
-  noteStorageUsageRatio(used, quota);
-  const overQuota = quota - used < archiveBytes + 1024 * 1024;
-
   const uploadReady = async (
     items: { photoId: string; oldPath: string; size: number }[],
     label: string,
@@ -290,31 +285,11 @@ async function migrateAlbum(
     return { done, failed };
   };
 
-  // 유예 기간에는 압축본을 먼저 올린다. 한도 때문에 거절되면, 확인된 사진의 원본만 지우고 다시 올린다.
-  let uploaded = await uploadReady(ready, "올리는 중");
-  const deletedPhotoIds = new Set<string>();
-  if (uploaded.failed.length > 0 && overQuota) {
-    const failedIds = new Set(uploaded.failed.map((item) => item.photoId));
-    const removable = pathsSafeToRemove(
-      uploaded.failed.map((item) => item.oldPath),
-      albums,
-      album.id,
-      failedIds,
-    );
-    if (removable.length > 0) {
-      const removed = await removeTravelDiaryStoragePaths(removable);
-      if (removed) {
-        for (const item of uploaded.failed) {
-          if (removable.includes(item.oldPath)) deletedPhotoIds.add(item.photoId);
-        }
-        writePendingDeletes([...readPendingDeletes(), ...removable]);
-        const retried = await uploadReady(
-          uploaded.failed.filter((item) => deletedPhotoIds.has(item.photoId)),
-          "다시 올리는 중",
-        );
-        uploaded = { done: [...uploaded.done, ...retried.done], failed: retried.failed };
-      }
-    }
+  // 압축본을 Drive에 올려 확인한 사진만 Supabase 원본을 지운다. 업로드에 실패한 사진은 그대로 둔다
+  // (공간이 꽉 차도 먼저 지우지 않는다 — 압축본이 이 기기에만 남아 다른 기기에서 사진이 사라질 수 있다).
+  const uploaded = await uploadReady(ready, "올리는 중");
+  if (uploaded.failed.length > 0) {
+    onStatus(`⚠️ 「${album.title}」 사진 ${uploaded.failed.length}장을 Drive로 옮기지 못했습니다. 드라이브 연결을 확인해 주세요.`);
   }
   const replacements = uploaded.done;
   if (replacements.length === 0) return unchanged;
@@ -324,7 +299,7 @@ async function migrateAlbum(
   const uploadedIds = new Set(replacements.map((item) => item.photoId));
   const pathsToDelete = pathsSafeToRemove(
     ready
-      .filter((item) => uploadedIds.has(item.photoId) && !deletedPhotoIds.has(item.photoId))
+      .filter((item) => uploadedIds.has(item.photoId))
       .map((item) => item.oldPath),
     albums.map((item) => (item.id === album.id ? next : item)),
     album.id,
