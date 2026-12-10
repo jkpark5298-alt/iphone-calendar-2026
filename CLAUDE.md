@@ -88,6 +88,7 @@ Rule: the screen says "저장됨" only after the server answered OK, and a faile
 
 ### Storage pressure → Google Drive
 - `lib/storageUsage.ts` measures **all buckets**; `GET /api/storage-usage?summary=1` exposes it. The quota is `NEXT_PUBLIC_SUPABASE_STORAGE_QUOTA_BYTES` (1e9). Both the UI and the archive logic must use this number.
+- New personal-album photos: Supabase gets a 1600px copy only; the original goes straight from the browser to Drive (resumable session from `/api/google-drive/original-session`, `originalDriveFileId` on the photo), because Vercel rejects bodies over 4.5MB. A failed original upload never blocks the album; the user is told.
 - At ≥80% usage, two archivers run until usage drops below 70%:
   - **Album photos (client side):** `features/personal-album/utils/albumArchiveMigration.ts` compresses in the browser, uploads through `/api/google-drive/upload`, then rewrites the album JSON.
   - **일반정보수집 images (server side):** `lib/generalInfoArchive.ts` via `POST /api/storage-archive`, triggered by `components/StorageArchiveRunner.tsx` in the layout. Steps: download → `sharp` compress → Drive upload and verify → rewrite `general_info_items` URLs → only then delete the Supabase original. `?force=1&only=<path>` works only when `NODE_ENV !== "production"`.

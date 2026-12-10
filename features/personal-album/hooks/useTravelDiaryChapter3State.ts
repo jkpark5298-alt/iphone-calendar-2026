@@ -34,7 +34,7 @@ import { uploadAlbumPhotoToStorage } from "../utils/chapter3AlbumSyncUtils";
 import { fileToViewJpegFile } from "../utils/albumPhotoPackUtils";
 import { storageNeedsArchive } from "../utils/albumArchivePressure";
 import { ARCHIVE_JPEG_MAX_BYTES } from "../utils/albumArchivePlan";
-import { uploadCompressedJpegToDrive } from "../utils/googleDriveClient";
+import { uploadCompressedJpegToDrive, uploadOriginalToDrive } from "../utils/googleDriveClient";
 import { isSupabaseConfigured } from "../../../lib/supabaseClient";
 import { uploadFileToSupabaseStorage } from "../utils/supabaseUtils";
 import {
@@ -480,6 +480,7 @@ export function useTravelDiaryChapter3State({
         const seenKeys = collectAlbumDedupeKeys(albumDaysRef.current);
         let skippedDuplicates = 0;
         let uploadFailed = 0;
+        let originalFailed = 0;
         let lastPercent = -1;
         const reportProgress = (done: number) => {
           const percent = albumUploadPercent(done, fileList.length);
@@ -546,7 +547,10 @@ export function useTravelDiaryChapter3State({
             }
           } else if (isSupabaseConfigured) {
             try {
-              const uploaded = await uploadFileToSupabaseStorage(file);
+              // 화면용으로는 1600px 압축본만 Supabase에 올린다 (원본은 아래에서 Drive에 보관).
+              // 압축할 수 없는 형식(HEIC 등)이면 원본을 그대로 올린다.
+              const viewFile = await fileToViewJpegFile(file).catch(() => null);
+              const uploaded = await uploadFileToSupabaseStorage(viewFile && viewFile.size < file.size ? viewFile : file);
               photo = {
                 ...photo,
                 dataUrl: uploaded.fileUrl,
@@ -577,6 +581,17 @@ export function useTravelDiaryChapter3State({
             identityKeys.forEach((key) => seenKeys.delete(key));
             reportProgress(i + 1);
             continue;
+          }
+
+          // 원본은 Drive에 따로 보관한다. 실패해도 앨범에는 넣고, 끝난 뒤 알려 준다.
+          if (isSupabaseConfigured) {
+            try {
+              const originalId = await uploadOriginalToDrive(file, archiveTarget?.albumId || "album", photoId);
+              photo = { ...photo, originalDriveFileId: originalId };
+            } catch (error) {
+              originalFailed += 1;
+              console.error("original album photo upload to Drive failed", error);
+            }
           }
 
           newPhotos.push(photo);
@@ -666,9 +681,13 @@ export function useTravelDiaryChapter3State({
           uploadFailed > 0
             ? ` · ⚠️ Drive 업로드 실패 ${uploadFailed}장은 빠졌습니다. 다시 올려 주세요`
             : "";
+        const originalNote =
+          originalFailed > 0
+            ? ` · ⚠️ 원본 ${originalFailed}장은 Drive에 저장하지 못했습니다(압축본만 보관). 드라이브 연결을 확인해 주세요`
+            : "";
         showPasteHint(
           withProgress(
-            `📷 ${roundNote}사진 ${newPhotos.length}장 · ${arranged}${undatedNote}${duplicateNote}${cloudNote}${failedNote}`,
+            `📷 ${roundNote}사진 ${newPhotos.length}장 · ${arranged}${undatedNote}${duplicateNote}${cloudNote}${failedNote}${originalNote}`,
           ),
         );
 

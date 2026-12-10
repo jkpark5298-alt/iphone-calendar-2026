@@ -3782,3 +3782,13 @@
   z-index: 50;
   margin: 0 0 8px;
 }
+
+.personalAlbumRoot .chapter3AlbumViewerOriginal {
+  margin: 0;
+  padding: 0 16px 8px;
+  flex: 0 0 auto;
+  font-size: 13px;
+}
+.personalAlbumRoot .chapter3AlbumViewerOriginal a {
+  color: #93c5fd;
+}

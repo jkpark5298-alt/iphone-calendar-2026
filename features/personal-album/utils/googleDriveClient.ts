@@ -1,3 +1,20 @@
+/** 원본 사진을 Drive에 직접 올리고 파일 ID를 돌려준다 (서버를 거치지 않아 큰 파일도 된다). */
+export async function uploadOriginalToDrive(file: File, albumId: string, photoId: string): Promise<string> {
+  const mimeType = file.type || (/\.hei[cf]$/i.test(file.name) ? "image/heic" : "image/jpeg");
+  const response = await fetch("/api/google-drive/original-session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ albumId, photoId, fileName: file.name, mimeType, size: file.size }),
+  });
+  const session = (await response.json().catch(() => ({}))) as { uploadUrl?: string; error?: string };
+  if (!response.ok || !session.uploadUrl) throw new Error(session.error || "Drive 원본 업로드를 시작하지 못했습니다.");
+  const uploaded = await fetch(session.uploadUrl, { method: "PUT", headers: { "Content-Type": mimeType }, body: file });
+  const created = (await uploaded.json().catch(() => ({}))) as { id?: string; size?: string };
+  if (!uploaded.ok || !created.id) throw new Error("Drive 원본 업로드에 실패했습니다.");
+  if (created.size && Number(created.size) !== file.size) throw new Error("Drive에 올라간 원본 크기가 다릅니다.");
+  return created.id;
+}
+
 export async function uploadCompressedJpegToDrive(
   file: Blob,
   albumId: string,

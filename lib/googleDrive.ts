@@ -392,6 +392,54 @@ export async function uploadDriveJpeg(
   return { fileId: created.id, fileUrl: drivePhotoUrl(created.id), bytes: remoteBytes.length };
 }
 
+/** 원본 사진 한 장의 상한 (휴대폰 원본은 보통 3~15MB) */
+export const MAX_ORIGINAL_UPLOAD_BYTES = 60 * 1024 * 1024;
+
+/**
+ * 원본 사진을 브라우저가 Drive에 직접 올릴 수 있는 1회용 업로드 주소를 만든다.
+ * (Vercel 함수는 4.5MB 넘는 요청을 받지 못하므로 파일이 서버를 거치지 않는다.)
+ * origin: 업로드를 보낼 앱 주소 — Drive가 이 주소의 브라우저 요청(CORS)을 허용한다.
+ */
+export async function createDriveOriginalUploadSession(options: {
+  albumId: string;
+  photoId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  origin: string;
+}): Promise<{ uploadUrl: string }> {
+  if (!/^image\/[a-z0-9.+-]+$/i.test(options.mimeType)) throw new Error("사진 파일만 올릴 수 있습니다.");
+  if (!Number.isFinite(options.size) || options.size <= 0 || options.size > MAX_ORIGINAL_UPLOAD_BYTES) {
+    throw new Error("원본 사진 크기가 허용 범위를 넘습니다.");
+  }
+  const auth = await readGoogleDriveAuth();
+  if (!auth) throw new Error("Google Drive가 연결되지 않았습니다.");
+  const accessToken = await refreshAccessToken(auth.refreshToken);
+  const folderId = await ensureAlbumFolder(accessToken, auth.folderId);
+  if (folderId !== auth.folderId) await writeGoogleDriveAuth({ ...auth, folderId });
+
+  const safeAlbum = options.albumId.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 80) || "album";
+  const safePhoto = options.photoId.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 120) || "photo";
+  const extension = /\.([a-zA-Z0-9]{2,5})$/.exec(options.fileName)?.[1]?.toLowerCase() || "jpg";
+  const response = await driveFetch(
+    accessToken,
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": options.mimeType,
+        "X-Upload-Content-Length": String(options.size),
+        Origin: options.origin,
+      },
+      body: JSON.stringify({ name: `원본-${safeAlbum}-${safePhoto}.${extension}`, parents: [folderId] }),
+    },
+  );
+  const uploadUrl = response.headers.get("location") || "";
+  if (!response.ok || !uploadUrl) throw new Error("Drive 원본 업로드를 시작하지 못했습니다.");
+  return { uploadUrl };
+}
+
 export async function downloadDriveFile(fileId: string): Promise<{ bytes: ArrayBuffer; contentType: string }> {
   if (!/^[a-zA-Z0-9_-]+$/.test(fileId)) throw new Error("잘못된 파일입니다.");
   const auth = await readGoogleDriveAuth();

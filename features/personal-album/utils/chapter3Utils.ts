@@ -55,6 +55,8 @@ export interface Chapter3AlbumPhoto {
   archived?: boolean;
   /** Google Drive 파일 ID. 화면 주소는 /api/google-drive/file */
   driveFileId?: string;
+  /** Google Drive에 따로 보관한 원본 파일 ID (화면에는 압축본을 쓴다) */
+  originalDriveFileId?: string;
   /** 같은 사진을 다시 올릴 때 한 장만 남기기 위한 식별 키 */
   dedupeKey?: string;
   /** 원본 파일 용량. 촬영 시각이 없을 때 같은 파일명과 함께 중복 판단 */

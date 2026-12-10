@@ -41,6 +41,8 @@ export type AlbumViewerSlide = {
   memo: string;
   year: string;
   sortMs: number;
+  /** Google Drive에 보관한 원본 (있을 때만) */
+  originalDriveFileId?: string;
 };
 
 /** 자동 재생: 사진을 넘기는 간격 */
@@ -105,6 +107,7 @@ export function collectAlbumViewerSlides(album: SavedTravelAlbum): AlbumViewerSl
           memo: photo.memo || "",
           year: yearFromPhoto(photo, dayLabel, dayIso),
           sortMs,
+          originalDriveFileId: photo.originalDriveFileId,
         });
       }
     }
@@ -670,6 +673,17 @@ export function Chapter3AlbumFullscreenViewer({
             <p className="chapter3AlbumViewerMemo" aria-label="사진 메모">
               <span className="chapter3AlbumViewerMemoLabel">메모</span>
               <span className="chapter3AlbumViewerMemoText">{memoText}</span>
+            </p>
+          ) : null}
+          {slide.originalDriveFileId ? (
+            <p className="chapter3AlbumViewerOriginal">
+              <a
+                href={`https://drive.google.com/file/d/${slide.originalDriveFileId}/view`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                ⬇ 원본 보기 (구글 드라이브)
+              </a>
             </p>
           ) : null}
           {slides.length > 0 && (
