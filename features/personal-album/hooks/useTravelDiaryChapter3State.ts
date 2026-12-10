@@ -34,7 +34,7 @@ import { uploadAlbumPhotoToStorage } from "../utils/chapter3AlbumSyncUtils";
 import { fileToViewJpegFile } from "../utils/albumPhotoPackUtils";
 import { storageNeedsArchive } from "../utils/albumArchivePressure";
 import { ARCHIVE_JPEG_MAX_BYTES } from "../utils/albumArchivePlan";
-import { uploadCompressedJpegToDrive, uploadOriginalToDrive } from "../utils/googleDriveClient";
+import { uploadCompressedJpegToDrive, uploadOriginalToDriveWithRetry } from "../utils/googleDriveClient";
 import { isSupabaseConfigured } from "../../../lib/supabaseClient";
 import { uploadFileToSupabaseStorage } from "../utils/supabaseUtils";
 import {
@@ -167,6 +167,54 @@ export function useTravelDiaryChapter3State({
       ),
     );
   }, []);
+
+  /**
+   * 원본 저장에 실패한 사진에 원본을 다시 올린다(수동). 앱은 원본 파일을 보관하지 않으므로 같은 사진을 다시 고른다.
+   * 메모·배치는 그대로 두고 원본만 채운다.
+   */
+  const attachOriginalPhoto = useCallback(
+    async (day: number, placeId: string, photo: Chapter3AlbumPhoto, file: File) => {
+      if (
+        photo.fileSize &&
+        file.size !== photo.fileSize &&
+        !window.confirm("처음에 올린 사진과 파일 크기가 다릅니다. 다른 사진일 수 있습니다. 이 파일을 원본으로 저장할까요?")
+      ) {
+        return;
+      }
+      showPasteHint("⏳ 원본을 Drive에 올리는 중…");
+      try {
+        const originalDriveFileId = await uploadOriginalToDriveWithRetry(
+          file,
+          archiveUploadRef?.current?.albumId || "album",
+          photo.id,
+        );
+        setAlbumDays((prev) =>
+          prev.map((d) =>
+            d.day !== day
+              ? d
+              : {
+                  ...d,
+                  places: d.places.map((p) =>
+                    p.id !== placeId
+                      ? p
+                      : {
+                          ...p,
+                          photos: p.photos.map((ph) =>
+                            ph.id === photo.id ? { ...ph, originalDriveFileId, originalUploadFailed: false } : ph,
+                          ),
+                        },
+                  ),
+                },
+          ),
+        );
+        showPasteHint("✅ 원본을 Drive에 저장했습니다. [작업 중 저장] 또는 [확정]을 눌러 주세요.");
+      } catch (error) {
+        console.error("manual original upload failed", error);
+        showPasteHint("⚠️ 원본을 저장하지 못했습니다. 상단의 드라이브 연결 상태를 확인하고 다시 눌러 주세요.");
+      }
+    },
+    [archiveUploadRef, setAlbumDays, showPasteHint],
+  );
 
   const updatePhotoMemo = useCallback(
     (day: number, placeId: string, photoId: string, memo: string) => {
@@ -586,10 +634,11 @@ export function useTravelDiaryChapter3State({
           // 원본은 Drive에 따로 보관한다. 실패해도 앨범에는 넣고, 끝난 뒤 알려 준다.
           if (isSupabaseConfigured) {
             try {
-              const originalId = await uploadOriginalToDrive(file, archiveTarget?.albumId || "album", photoId);
+              const originalId = await uploadOriginalToDriveWithRetry(file, archiveTarget?.albumId || "album", photoId);
               photo = { ...photo, originalDriveFileId: originalId };
             } catch (error) {
               originalFailed += 1;
+              photo = { ...photo, originalUploadFailed: true };
               console.error("original album photo upload to Drive failed", error);
             }
           }
@@ -683,7 +732,7 @@ export function useTravelDiaryChapter3State({
             : "";
         const originalNote =
           originalFailed > 0
-            ? ` · ⚠️ 원본 ${originalFailed}장은 Drive에 저장하지 못했습니다(압축본만 보관). 드라이브 연결을 확인해 주세요`
+            ? ` · ⚠️ 원본 ${originalFailed}장은 Drive에 저장하지 못했습니다(압축본만 보관). 사진 위 빨간 (−)를 눌러 다시 시도해 주세요`
             : "";
         showPasteHint(
           withProgress(
@@ -821,6 +870,7 @@ export function useTravelDiaryChapter3State({
     updateAlbumDayDate,
     updatePlaceDescription,
     updatePhotoMemo,
+    attachOriginalPhoto,
     updatePhotoExifPlaceName,
     updatePhotoLocation,
     updatePhotoMemoInDay,

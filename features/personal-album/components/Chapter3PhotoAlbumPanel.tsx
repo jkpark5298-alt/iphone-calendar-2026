@@ -16,6 +16,7 @@ type AlbumState = Pick<
   | "addPhotosToPlace"
   | "addPhotosFromClipboard"
   | "updatePhotoMemo"
+  | "attachOriginalPhoto"
   | "updatePhotoExifPlaceName"
   | "updatePhotoLocation"
   | "updatePhotoMemoInDay"
@@ -175,6 +176,26 @@ function PhotoTile({
       >
         <img src={photoDisplayUrl(photo)} alt={photo.fileName || "여행 사진"} draggable={false} />
       </button>
+      {photo.originalUploadFailed && !photo.originalDriveFileId ? (
+        <label
+          className="chapter3PhotoNoOriginal"
+          title="원본이 Drive에 저장되지 않았습니다. 눌러서 같은 사진을 다시 고르면 원본을 저장합니다."
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          (−) 원본 없음
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void albumState.attachOriginalPhoto(day, placeId, photo, file);
+            }}
+          />
+        </label>
+      ) : null}
       <button
         type="button"
         className="chapter3PhotoZoomBtn"

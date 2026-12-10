@@ -57,6 +57,8 @@ export interface Chapter3AlbumPhoto {
   driveFileId?: string;
   /** Google Drive에 따로 보관한 원본 파일 ID (화면에는 압축본을 쓴다) */
   originalDriveFileId?: string;
+  /** 원본을 Drive에 올리지 못함 → 사진 위에 빨간 (−) 표시, 눌러서 다시 시도 */
+  originalUploadFailed?: boolean;
   /** 같은 사진을 다시 올릴 때 한 장만 남기기 위한 식별 키 */
   dedupeKey?: string;
   /** 원본 파일 용량. 촬영 시각이 없을 때 같은 파일명과 함께 중복 판단 */

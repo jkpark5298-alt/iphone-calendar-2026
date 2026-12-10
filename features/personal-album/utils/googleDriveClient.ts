@@ -15,6 +15,17 @@ export async function uploadOriginalToDrive(file: File, albumId: string, photoId
   return created.id;
 }
 
+/** 원본 업로드를 하고, 실패하면 1번 더 시도한다. 두 번 다 실패하면 마지막 오류를 던진다. */
+export async function uploadOriginalToDriveWithRetry(file: File, albumId: string, photoId: string): Promise<string> {
+  try {
+    return await uploadOriginalToDrive(file, albumId, photoId);
+  } catch (error) {
+    console.warn("original upload failed, retrying once", error);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return uploadOriginalToDrive(file, albumId, photoId);
+  }
+}
+
 export async function uploadCompressedJpegToDrive(
   file: Blob,
   albumId: string,
