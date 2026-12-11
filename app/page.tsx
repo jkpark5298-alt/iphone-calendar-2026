@@ -37,6 +37,7 @@ import { getDualPairLabel } from "../lib/pairLabel";
 import { CalendarCheck, Plus, Search } from "lucide-react";
 import { PushToggle } from "../components/PushToggle";
 import { remindLabel } from "../lib/pushSchedule";
+import { syncPushOnOpen } from "../lib/pushClient";
 import { SlotImagePanel } from "../components/SlotImagePanel";
 import { ClassTagSelect } from "../components/ClassTagSelect";
 import { EntryLookup, plainSnippet, type LookupHit } from "../components/EntryLookup";
@@ -617,6 +618,25 @@ export default function HomePage() {
       window.removeEventListener("focus", refreshToday);
       window.removeEventListener("pageshow", refreshToday);
       window.clearInterval(timer);
+    };
+  }, []);
+  // 일정 알림: 앱을 열거나 다시 돌아올 때(1시간에 한 번까지) 이 기기가 서버에 등록돼 있게 맞춘다.
+  // 아이폰이 구독을 지운 경우에도 앱을 한 번 열면 다시 연결된다.
+  useEffect(() => {
+    let lastSyncAt = 0;
+    const sync = () => {
+      if (Date.now() - lastSyncAt < 60 * 60 * 1000) return;
+      lastSyncAt = Date.now();
+      void syncPushOnOpen();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    const timer = window.setTimeout(sync, 3000);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
   const [view, setView] = useState<View>("calendar");

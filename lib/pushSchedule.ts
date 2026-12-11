@@ -67,6 +67,16 @@ function kstWallToMs(year: number, month: number, day: number, hour: number, min
   return Date.UTC(year, month - 1, day, hour, minute) - KST_OFFSET_MS;
 }
 
+/** dispatch가 읽을 일정 범위(KST 어제~모레). 반복이 아닌 일정은 이 범위 밖이면 알림이 날 일이 없다. */
+export function remindWindow(nowMs: number): { from: string; to: string } {
+  const kstNow = new Date(nowMs + KST_OFFSET_MS);
+  const at = (offset: number) => {
+    const day = new Date(Date.UTC(kstNow.getUTCFullYear(), kstNow.getUTCMonth(), kstNow.getUTCDate() + offset));
+    return `${day.getUTCFullYear()}-${pad2(day.getUTCMonth() + 1)}-${pad2(day.getUTCDate())}`;
+  };
+  return { from: at(-1), to: at(2) };
+}
+
 export function dueReminders(rows: RemindRow[], nowMs: number, graceMs = 40 * MINUTE_MS): DueReminder[] {
   const kstNow = new Date(nowMs + KST_OFFSET_MS);
   const results: DueReminder[] = [];
@@ -92,6 +102,7 @@ export function dueReminders(rows: RemindRow[], nowMs: number, graceMs = 40 * MI
       const minute = hm ? hm.minute : 0;
       const timeLabel = hm ? `${pad2(hm.hour)}:${pad2(hm.minute)}` : "종일";
 
+      const startMs = kstWallToMs(year, month, date, hour, minute);
       for (const remind of reminds) {
         let fireMs: number;
         let body: string;
@@ -109,7 +120,11 @@ export function dueReminders(rows: RemindRow[], nowMs: number, graceMs = 40 * MI
           continue;
         }
 
-        if (fireMs <= nowMs && fireMs > nowMs - graceMs) {
+        // 알림 시각이 지났고 아직 늦지 않았으면 보낸다.
+        // 정시 알림은 grace(40분)까지, 미리 알림(10분·1·3시간 전·전날)은 일정이 시작하기 전까지.
+        // → 정기 호출이 밀려도(GitHub Actions 지연 등) 일정 시작 전이면 알림이 간다. 중복은 push_sent가 막는다.
+        const deadline = remind === "at" ? fireMs + graceMs : Math.max(startMs, fireMs + graceMs);
+        if (fireMs <= nowMs && nowMs < deadline) {
           results.push({ scheduleId: row.schedule_id, occurrence, remind, title: row.title, body, fireMs });
         }
       }

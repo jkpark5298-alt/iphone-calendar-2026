@@ -10,6 +10,23 @@ export type PushStatus =
   | "on";
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
+/** 이 기기에서 알림을 켰는지 기억한다. 아이폰이 구독을 지워도 앱을 열 때 다시 연결하기 위해 쓴다. */
+const PUSH_WANTED_KEY = "iphone-calendar-push-wanted";
+
+function setPushWanted(wanted: boolean) {
+  try {
+    if (wanted) window.localStorage.setItem(PUSH_WANTED_KEY, "true");
+    else window.localStorage.removeItem(PUSH_WANTED_KEY);
+  } catch {}
+}
+
+function isPushWanted() {
+  try {
+    return window.localStorage.getItem(PUSH_WANTED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
@@ -65,6 +82,7 @@ export async function enablePush(): Promise<{ ok: boolean; message: string }> {
 
     const saved = await postJson("/api/push/subscribe", "POST", subscription.toJSON());
     if (!saved.ok) return { ok: false, message: saved.error || "서버에 알림 기기를 저장하지 못했습니다." };
+    setPushWanted(true);
     return { ok: true, message: "알림을 켰습니다." };
   } catch (error) {
     return { ok: false, message: `알림을 켜지 못했습니다. ${(error as Error)?.message || ""}`.trim() };
@@ -78,6 +96,7 @@ export async function disablePush(): Promise<{ ok: boolean; message: string }> {
       await postJson("/api/push/subscribe", "DELETE", { endpoint: subscription.endpoint });
       await subscription.unsubscribe();
     }
+    setPushWanted(false);
     return { ok: true, message: "알림을 껐습니다." };
   } catch (error) {
     return { ok: false, message: `알림을 끄지 못했습니다. ${(error as Error)?.message || ""}`.trim() };
@@ -92,5 +111,42 @@ export async function sendPushTest(): Promise<{ ok: boolean; message: string }> 
     return { ok: false, message: typeof data?.error === "string" ? data.error : "테스트 알림을 보내지 못했습니다." };
   } catch {
     return { ok: false, message: "테스트 알림을 보내지 못했습니다." };
+  }
+}
+
+/**
+ * 앱을 열 때 부른다. 알림을 켜 둔 기기라면 서버에 이 기기가 등록돼 있게 맞춘다.
+ * - 폰에 구독이 있으면: 서버에 다시 저장한다(서버가 만료로 지웠어도 복구).
+ * - 아이폰이 구독을 지워 폰에도 없으면: 팝업 없이 새로 구독해서 저장한다.
+ * 알림 권한이 없거나, 이 기기에서 알림을 끈 경우에는 아무것도 하지 않는다.
+ */
+export async function syncPushOnOpen(): Promise<"synced" | "resubscribed" | "skipped" | "failed"> {
+  try {
+    if (isIos() && !isStandalone()) return "skipped";
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "skipped";
+    if (!VAPID_PUBLIC_KEY || Notification.permission !== "granted") return "skipped";
+
+    let subscription = await currentSubscription();
+    // 예전에 켠 기기(기억 값이 없던 때)는 구독이 남아 있으면 켠 것으로 본다.
+    if (subscription) setPushWanted(true);
+    if (!isPushWanted()) return "skipped";
+
+    let resubscribed = false;
+    if (!subscription) {
+      await navigator.serviceWorker.register("/sw.js");
+      const registration = await navigator.serviceWorker.ready;
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64UrlToUint8Array(VAPID_PUBLIC_KEY),
+      });
+      resubscribed = true;
+    }
+
+    const saved = await postJson("/api/push/subscribe", "POST", subscription.toJSON());
+    if (!saved.ok) return "failed";
+    return resubscribed ? "resubscribed" : "synced";
+  } catch (error) {
+    console.warn("알림 기기 재연결 실패:", (error as Error)?.message);
+    return "failed";
   }
 }

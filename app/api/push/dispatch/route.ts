@@ -1,15 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { dueReminders, type RemindRow } from "../../../../lib/pushSchedule";
+import { dueReminders, remindWindow, type RemindRow } from "../../../../lib/pushSchedule";
 import { configureWebPush, getPushAdmin, sendToSubscription, type StoredSubscription } from "../../../../lib/pushServer";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** 정해진 주기(GitHub Actions, 5분마다)로 불려서 알림 시각이 된 일정을 모든 기기에 보낸다. */
-export async function POST(request: NextRequest) {
-  const tokens = [process.env.PUSH_CRON_SECRET, process.env.APP_API_TOKEN].filter(Boolean) as string[];
+function isAuthorized(request: NextRequest) {
+  const tokens = [process.env.PUSH_CRON_SECRET, process.env.CRON_JOB_SECRET, process.env.APP_API_TOKEN].filter(Boolean) as string[];
   const authorization = request.headers.get("authorization") || "";
-  if (!tokens.some((token) => authorization === `Bearer ${token}`)) {
+  const key = request.nextUrl.searchParams.get("key") || "";
+  return tokens.some((token) => authorization === `Bearer ${token}` || key === token);
+}
+
+/** cron-job.org 등에서 주소 하나로 부를 때: GET /api/push/dispatch?key=비밀값 */
+export async function GET(request: NextRequest) {
+  return POST(request);
+}
+
+/** 정해진 주기(cron-job.org 5분마다, GitHub Actions는 예비)로 불려서 알림 시각이 된 일정을 모든 기기에 보낸다. */
+export async function POST(request: NextRequest) {
+  if (!isAuthorized(request)) {
     return NextResponse.json({ ok: false, error: "요청 권한이 없습니다." }, { status: 401 });
   }
   if (!configureWebPush()) {
@@ -19,10 +29,14 @@ export async function POST(request: NextRequest) {
   try {
     const admin = getPushAdmin();
 
+    const range = remindWindow(Date.now());
+
     const { data: rows, error: loadError } = await admin
       .from("calendar_schedules")
       .select("schedule_id, title, start_date, start_time, repeat, remind")
-      .neq("remind", "");
+      .neq("remind", "")
+      // 반복 일정은 전부, 반복 아닌 일정은 어제~모레 것만 읽는다(5분마다 읽는 양을 줄임).
+      .or(`and(start_date.gte.${range.from},start_date.lte.${range.to}),repeat.not.in.("",없음)`);
     if (loadError) {
       return NextResponse.json(
         { ok: false, error: "calendar_schedules.remind 열을 읽지 못했습니다. 알림 SQL을 먼저 실행해 주세요.", detail: loadError.message },
