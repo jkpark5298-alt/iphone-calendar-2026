@@ -45,6 +45,7 @@ import { ThemeBoard } from "../components/ThemeBoard";
 import { InkNotesBoard } from "../components/InkNotesBoard";
 import { InkNotePagePicker } from "../components/InkNotePagePicker";
 import { DiaryTodoList } from "../components/DiaryTodoList";
+import { TodoAllBoard } from "../components/TodoAllBoard";
 import { carryOverTodos, loadTodoCountsForMonth, probeDiaryTodos, todoDateKey, type TodoDayCount } from "../lib/diaryTodos";
 import { DriveStatusBadge } from "../components/DriveStatusBadge";
 import { appendHashtagToEditor } from "../lib/contentClass";
@@ -83,7 +84,7 @@ const PersonalAlbumApp = dynamic(() => import("../features/personal-album/Person
   loading: () => <div style={{ padding: 24, color: "#cbd5e1" }}>개인 앨범 불러오는 중…</div>,
 });
 
-type View = "calendar" | "diary" | "info" | "schedule" | "redDate" | "markDate" | "theme" | "notes";
+type View = "calendar" | "diary" | "info" | "schedule" | "redDate" | "markDate" | "theme" | "notes" | "todos";
 /** 기기에 보관하는 일기 본문. pending = 아직 서버에 반영되지 않은 최신 내용 */
 type LocalDiaryEntry = { diaryText: string; voiceText: string; pending?: boolean; savedAt?: string | null };
 type DiarySaveStatus = { date: string; state: "pending" | "saving" | "saved" | "error" | "local" | "loadError"; at: string | null };
@@ -2903,6 +2904,11 @@ export default function HomePage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function openTodoAll() {
+    setView("todos");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function openTheme(themeId = "") {
     setThemeFocusId(themeId);
     setView("theme");
@@ -5613,6 +5619,7 @@ export default function HomePage() {
             <button type="button" className="pill-btn compact-pill calendar-nav-diary" onClick={() => openDatePicker("diary")}>일기장</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-theme" onClick={() => openTheme()}>테마</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-notes" onClick={openInkNotes}>노트</button>
+            {todosReady ? <button type="button" className="pill-btn compact-pill calendar-nav-todos" onClick={openTodoAll}>할 일</button> : null}
             <button type="button" className="pill-btn compact-pill calendar-nav-collect" onClick={() => openGeneralInfoCollect(currentMonth, currentDay)}>일반정보수집</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-index" onClick={() => openInfoIndex(currentMonth, currentDay)}>정보인덱스</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-photo" onClick={() => openPhotoBook(currentMonth, currentDay)}>포토북</button>
@@ -5726,7 +5733,7 @@ export default function HomePage() {
                 <button type="button" className="soft-btn" onClick={() => openDiary(panelMonth, panelDay, currentYear)}>✍️ 일기장 열기</button>
                 <button type="button" className="soft-btn" onClick={() => setTodoPanelDate(null)} aria-label="할 일 닫기">✕</button>
               </div>
-              <DiaryTodoList key={todoPanelDate} date={todoPanelDate} onCountsChange={updateTodoCount} collapsible={false} />
+              <DiaryTodoList key={todoPanelDate} date={todoPanelDate} today={todayTodoKey} onCountsChange={updateTodoCount} collapsible={false} />
             </div>
           );
         })()}
@@ -5877,6 +5884,7 @@ export default function HomePage() {
           <DiaryTodoList
             key={todoDateKey(currentYear, currentMonth, currentDay)}
             date={todoDateKey(currentYear, currentMonth, currentDay)}
+            today={todayTodoKey}
             onCountsChange={updateTodoCount}
           />
         )}
@@ -9186,13 +9194,14 @@ ${photo.memoText}
 
 
   return (
-    <main className={view === "info" ? "app appInfoWide" : view === "calendar" ? "app appCalendarWide" : view === "diary" || view === "theme" || view === "notes" ? "app appFullWide" : "app"}>
+    <main className={view === "info" ? "app appInfoWide" : view === "calendar" ? "app appCalendarWide" : view === "diary" || view === "theme" || view === "notes" || view === "todos" ? "app appFullWide" : "app"}>
       {view === "calendar" && CalendarView()}
       {view === "diary" && DiaryView()}
       {view === "theme" && (
         <ThemeBoard initialThemeId={themeFocusId} onBack={() => openCalendar(currentMonth)} />
       )}
       {view === "notes" && <InkNotesBoard onBack={() => openCalendar(currentMonth)} />}
+      {view === "todos" && todosReady && <TodoAllBoard today={todayTodoKey} onBack={() => openCalendar(currentMonth)} />}
       {view === "info" && InfoView()}
       {view === "schedule" && ScheduleView()}
       {view === "redDate" && RedDateView()}

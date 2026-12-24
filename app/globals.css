@@ -15436,3 +15436,97 @@ body {
   .diaryTodoTag { font-size: 10px; }
   .todo-day-badge { font-size: 9px; line-height: 14px; padding: 0 3px; margin-left: 2px; }
 }
+
+/* 늦어진 일(지난날에서 넘어왔거나 날짜가 지났는데 못 한 일): 빨간 글자 */
+.diaryTodoItem.is-late .diaryTodoText { color: #dc2626; font-weight: 700; }
+.diaryTodoItem.is-late .diaryTodoTag { color: #b91c1c; background: #fee2e2; }
+
+/* ===== 할 일 전체 화면 ===== */
+.todoAll { max-width: 860px; margin: 0 auto; }
+.todoAllTop { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.todoAllTop h2 { margin: 0; font-size: 22px; color: #f8fafc; }
+.todoAllSummary { margin-left: auto; font-size: 14px; color: #cbd5e1; font-weight: 700; }
+.todoAllSummary b { color: #f87171; }
+.todoAllCard { background: #ffffff; color: #1f2937; border-radius: 16px; padding: 12px 14px; }
+.todoAllAdd { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid #e5e7eb; }
+.todoAllAddText {
+  flex: 1;
+  min-width: 0;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 16px;
+  color: #1f2937;
+  background: #fff;
+}
+.todoAllAddBtn { border: 1px solid #86efac; border-radius: 9px; background: #f0fdf4; color: #15803d; font-weight: 800; padding: 9px 14px; cursor: pointer; }
+.todoAllAddBtn:disabled { opacity: 0.45; cursor: default; }
+.todoAllList { list-style: none; margin: 4px 0 0; padding: 0; }
+.todoAllItem { display: flex; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 1px solid #f1f5f9; }
+.todoAllText {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  color: #1f2937;
+  padding: 4px 2px;
+}
+.todoAllText:focus { outline: none; background: #f8fafc; border-radius: 6px; }
+.todoAllItem.is-done .diaryTodoCheck { background: #22c55e; border-color: #22c55e; }
+.todoAllItem.is-done .todoAllText { text-decoration: line-through; color: #94a3b8; }
+.todoAllItem.is-late .todoAllText { color: #dc2626; font-weight: 700; }
+/* 날짜: 글자 위에 투명한 날짜 입력을 겹쳐 눌러서 바로 달력이 열리게 한다(아이폰 포함) */
+.todoAllDate {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 78px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.todoAllDate input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+.todoAllAddDate { color: #1d4ed8; border-color: #93c5fd; background: #eff6ff; }
+.todoAllItem.is-late .todoAllDate { color: #dc2626; border-color: #fecaca; background: #fef2f2; }
+.todoAllItem.is-done .todoAllDate { color: #94a3b8; }
+.todoAllCarry,
+.todoAllDel {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  color: #cbd5e1;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.todoAllCarry.is-on { background: #dbeafe; border-color: #93c5fd; color: #1d4ed8; }
+.todoAllDel { color: #94a3b8; font-weight: 700; }
+.todoAllCarrySpace { flex: 0 0 30px; }
+.todoAllFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; margin-top: 10px; font-size: 12px; color: #64748b; }
+.todoAllFoot .diaryTodoStatus { margin: 0; }
+.todoAllLateDot { color: #dc2626; }
+@media (max-width: 820px) {
+  .todoAllTop h2 { font-size: 19px; }
+  .todoAllSummary { font-size: 12px; }
+  .todoAllCard { padding: 10px; }
+  .todoAllItem { gap: 6px; }
+  .todoAllText { font-size: 15px; }
+  .todoAllDate { min-width: 68px; font-size: 12px; padding: 5px 5px; }
+  .todoAllCarry, .todoAllDel { width: 28px; height: 28px; }
+}

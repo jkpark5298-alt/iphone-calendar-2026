@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import {
   flushTodoQueue,
   hasPendingTodos,
+  isAutoCarrySupported,
+  isTodoLate,
   loadTodosForDate,
   newTodoId,
   queueTodo,
@@ -36,14 +38,18 @@ export const countTodos = (items: DiaryTodo[]): TodoDayCount => {
  * 일기장 「✅ 할 일」 칸 (일기장 화면과 달력 아래 칸에서 함께 쓴다)
  * - Enter로 추가(이어서 계속 적기), 체크하면 줄을 긋고 아래로, ↑↓로 순서, ✕로 지우기
  * - 바뀌면 바로 저장(글자 고침은 0.7초 뒤). 실패하면 「⚠ 저장 실패」를 보이고 5초마다 다시 시도, 내용은 기기에 보관
+ * - 늦어진 일(지난날에서 넘어왔거나 날짜가 지났는데 못 한 일)은 빨간 글자
  */
 export function DiaryTodoList({
   date,
+  today,
   onCountsChange,
   collapsible = true,
 }: {
   /** YYYY-MM-DD */
   date: string;
+  /** 오늘(YYYY-MM-DD). 늦어진 일을 빨갛게 보이는 기준 */
+  today?: string;
   onCountsChange?: (date: string, counts: TodoDayCount) => void;
   collapsible?: boolean;
 }) {
@@ -146,6 +152,7 @@ export function DiaryTodoList({
       sort_order: Date.now(),
       origin_date: null,
       moved_to: null,
+      ...(isAutoCarrySupported() ? { auto_carry: true } : {}),
     };
     setDraft("");
     commit([...itemsRef.current, row], [row]);
@@ -237,7 +244,10 @@ export function DiaryTodoList({
             {items.map((item) => {
               const openIndex = openItems.findIndex((row) => row.id === item.id);
               return (
-                <li key={item.id} className={`diaryTodoItem${item.done ? " is-done" : ""}${item.moved_to ? " is-moved" : ""}`}>
+                <li
+                  key={item.id}
+                  className={`diaryTodoItem${item.done ? " is-done" : ""}${item.moved_to ? " is-moved" : ""}${today && isTodoLate(item, today) ? " is-late" : ""}`}
+                >
                   <button
                     type="button"
                     className="diaryTodoCheck"

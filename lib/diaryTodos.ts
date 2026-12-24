@@ -4,6 +4,8 @@
  *   넘긴 원래 항목은 지우지 않고 moved_to(넘긴 날짜)를 적어 「→12/26」으로 남긴다. 새 항목은 origin_date(처음 날짜)를 이어 받는다.
  * - 저장은 항목 단위 upsert. 실패하면 기기에 대기열로 남겨 다시 시도한다(새로 고쳐도 내용이 사라지지 않게).
  * - 전송량: 달력은 그 달의 entry_date·done·moved_to 만, 일기장은 그날 항목만 읽는다. 반복 조회는 하지 않는다.
+ * - 자동 넘김(auto_carry, 20261225_diary_todos_auto_carry.sql): 켜진 일만 오늘로 넘긴다. 꺼진 일은 그날에 남아 「늦은 일」(빨간 글자)이 된다.
+ *   열이 없으면(SQL 실행 전) 예전처럼 모두 넘기고, 저장할 때 auto_carry 를 보내지 않는다.
  */
 import { isSupabaseConfigured, supabase } from "./supabaseClient";
 
@@ -16,6 +18,8 @@ export type DiaryTodo = {
   sort_order: number;
   origin_date: string | null;
   moved_to: string | null;
+  /** 못 하면 다음 날로 자동으로 넘길지(기본 켬). SQL 실행 전에는 없음 */
+  auto_carry?: boolean;
   created_at?: string;
   updated_at?: string;
 };
@@ -37,12 +41,29 @@ function client() {
   return supabase;
 }
 
-/** 표가 있는지(SQL을 실행했는지). 없으면 할 일 칸을 숨긴다. */
+let autoCarrySupported = false;
+/** auto_carry 열이 있는지(자동 넘김 켜고 끄기를 쓸 수 있는지) */
+export const isAutoCarrySupported = () => autoCarrySupported;
+
+/** 표가 있는지(SQL을 실행했는지). 없으면 할 일 칸을 숨긴다. auto_carry 열이 있는지도 함께 확인한다. */
 export async function probeDiaryTodos(): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase) return false;
   const { error } = await supabase.from(TABLE).select("id").limit(1);
-  return !error;
+  if (error) return false;
+  const carry = await supabase.from(TABLE).select("auto_carry").limit(1);
+  autoCarrySupported = !carry.error;
+  return true;
 }
+
+/**
+ * 늦어진 일(빨간 글자): 안 끝냈고 넘기지도 않았는데
+ * 날짜가 지났거나(자동 넘김 끈 일), 지난날에서 자동으로 넘어온 일.
+ */
+export const isTodoLate = (todo: DiaryTodo, today: string) =>
+  !todo.done && !todo.moved_to && (todo.entry_date < today || Boolean(todo.origin_date));
+
+/** 늦어진 일이 처음 시작된 날(넘어온 일은 처음 날짜) */
+export const todoStartDate = (todo: DiaryTodo) => todo.origin_date || todo.entry_date;
 
 /** 보여 줄 순서: 안 한 일(순서대로) → 넘긴 일 → 끝낸 일(끝낸 순서) */
 export function sortTodos(list: DiaryTodo[]): DiaryTodo[] {
@@ -112,7 +133,14 @@ export function flushTodoQueue(): Promise<boolean> {
     const entries = Object.values(q);
     if (entries.length === 0) return true;
     const db = client();
-    const upserts = entries.filter((entry) => !entry.deleted).map((entry) => ({ ...entry.row, updated_at: new Date().toISOString() }));
+    const upserts = entries
+      .filter((entry) => !entry.deleted)
+      .map((entry) => {
+        const row: DiaryTodo = { ...entry.row, updated_at: new Date().toISOString() };
+        // 열이 없는 DB에 auto_carry 를 보내면 저장 전체가 실패한다
+        if (!autoCarrySupported) delete row.auto_carry;
+        return row;
+      });
     const deletes = entries.filter((entry) => entry.deleted).map((entry) => entry.row.id);
     if (upserts.length) {
       const { error } = await db.from(TABLE).upsert(upserts, { onConflict: "id" });
@@ -139,6 +167,31 @@ export async function loadTodosForDate(date: string): Promise<DiaryTodo[]> {
   const { data, error } = await client().from(TABLE).select("*").eq("entry_date", date);
   if (error) throw error;
   return sortTodos(applyQueue(date, (data || []) as DiaryTodo[]));
+}
+
+/**
+ * 「할 일」 전체 화면용: 아직 안 한 일 전부(넘긴 원래 항목 제외) + 최근 7일 안에 끝낸 일.
+ * 화면을 열 때 한 번만 읽는다.
+ */
+export async function loadOpenTodos(today: string): Promise<DiaryTodo[]> {
+  const since = new Date(`${today}T00:00:00`);
+  since.setDate(since.getDate() - 7);
+  const sinceKey = todoDateKey(since.getFullYear(), since.getMonth() + 1, since.getDate());
+  const { data, error } = await client()
+    .from(TABLE)
+    .select("*")
+    .is("moved_to", null)
+    .or(`done.eq.false,entry_date.gte.${sinceKey}`)
+    .order("entry_date", { ascending: true })
+    .limit(1000);
+  if (error) throw error;
+  // 아직 서버에 못 보낸 변경을 덮어쓴다
+  const map = new Map(((data || []) as DiaryTodo[]).map((row) => [row.id, row]));
+  for (const entry of Object.values(queue())) {
+    if (entry.deleted || entry.row.moved_to) map.delete(entry.row.id);
+    else map.set(entry.row.id, entry.row);
+  }
+  return [...map.values()];
 }
 
 /** 달력용: 날짜별 남은 일·끝낸 일 개수 (넘긴 일은 세지 않는다) */
@@ -170,14 +223,16 @@ export async function carryOverTodos(today: string): Promise<number> {
   const from = new Date(`${today}T00:00:00`);
   from.setDate(from.getDate() - CARRY_LOOKBACK_DAYS);
   const fromKey = todoDateKey(from.getFullYear(), from.getMonth() + 1, from.getDate());
-  const { data, error } = await db
+  let carryQuery = db
     .from(TABLE)
     .update({ moved_to: today, updated_at: new Date().toISOString() })
     .lt("entry_date", today)
     .gte("entry_date", fromKey)
     .eq("done", false)
-    .is("moved_to", null)
-    .select("*");
+    .is("moved_to", null);
+  // 자동 넘김을 끈 일은 그날에 남긴다(늦은 일로 빨갛게 보임)
+  if (autoCarrySupported) carryQuery = carryQuery.eq("auto_carry", true);
+  const { data, error } = await carryQuery.select("*");
   if (error) throw error;
   const moved = (data || []) as DiaryTodo[];
   if (moved.length === 0) return 0;
@@ -190,6 +245,7 @@ export async function carryOverTodos(today: string): Promise<number> {
     sort_order: row.sort_order,
     origin_date: row.origin_date || row.entry_date,
     moved_to: null,
+    ...(autoCarrySupported ? { auto_carry: true } : {}),
   }));
   const { error: insertError } = await db.from(TABLE).insert(copies);
   if (insertError) {
