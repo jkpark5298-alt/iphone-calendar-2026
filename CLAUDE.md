@@ -66,7 +66,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | Bucket | Contents |
 |---|---|
 | `info-photos` | `general-info/…` = 일반정보수집 images (`mirror-<sha1>.jpg` = copied remote/Instagram images); date folders = 정보보관소 photos |
-| `diary-photos` | Diary photos, `themes/<id>/…`, and 일정 기록 photos `schedules/<id>/…` (`calendar_schedules.photos`) |
+| `diary-photos` | Diary photos, `themes/<id>/…`, 일정 기록 photos `schedules/<id>/…` (`calendar_schedules.photos`), and handwriting `handwriting/<id>.png` + `<id>.ink.json` (strokes for re-editing) |
 | `travel-diary-files` | Album originals under `travel-items/…` (`TRAVEL_DIARY_BUCKET` in `lib/supabaseClient.ts`) |
 | `travel-diary-private` | `google-drive-auth.json` (Drive refresh token, service-role only) |
 
@@ -125,6 +125,7 @@ All three editors are `contentEditable` divs. They share `lib/richImageSlots.ts`
   - `[2열로]` pairs an image with the next or previous image only if no text or media sits between them (`framesAreAdjacent`).
   - Pairing or unpairing clears custom sizes (`clearInlineImageDisplaySize`).
 - **iPhone height cap:** at ≤820px, unresized single images in `.collectPaperEditor` (diary, theme and 일반정보수집) are capped at `max-height: 45vh`, so about two images fit on one screen (rules at the end of `app/globals.css`).
+- **Handwriting (`components/HandwritingModal.tsx`):** full-screen canvas opened by the toolbar [손글씨]. Pen pressure; finger/mouse width comes from speed. Once a pen touches, finger/palm input is ignored until [손가락] is turned on. "본문에 넣기" uploads the PNG and its strokes (`lib/handwritingInk.ts`); the ink file is found from the image URL by name, so no attribute is stored in the HTML. Images whose src matches `/handwriting/<id>.png` get a [✏️ 손글씨 수정] tool; it fires `rich-image-handwriting-edit`, handled once by `components/HandwritingEditHost.tsx` in the layout, which reopens the strokes and swaps only that image's src. If the upload fails, the PNG is inserted as a `data:` URL and cannot be re-edited.
 - **Save cleanup:** `readStackedHtml` (`lib/collectClassCell.ts`) runs `stripTransientImageUiHtml` before saving. The tools bar and the `is-image-selected` / `is-resize-mode` / `is-resizing` classes never reach the DB; `enhanceRichInlineImages` re-adds the controls on load.
 - **Commit after a change:** call `editor.dispatchEvent(new Event("input", { bubbles: true }))`. The React `onInput` handlers save the content.
 - **Testing on iPhone size:** use headless Chrome with `Emulation.setDeviceMetricsOverride` (390×844, mobile) and `Emulation.setTouchEmulationEnabled`, then send `Input.dispatchTouchEvent` taps and drags.

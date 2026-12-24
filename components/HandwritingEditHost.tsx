@@ -1,0 +1,61 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { HandwritingModal } from "./HandwritingModal";
+import { HANDWRITING_EDIT_EVENT, loadInk, type HandwritingEditDetail, type InkData } from "../lib/handwritingInk";
+import { INLINE_IMG_WIDTH_VAR, applyInlineImageDisplaySize } from "../lib/richImageSlots";
+
+/**
+ * 본문의 손글씨 그림에서 「✏️ 손글씨 수정」을 누르면(일기장·테마·일반정보수집 공통) 예전 획으로 손글씨 창을 다시 연다.
+ * 「수정 완료」를 누르면 같은 자리의 그림만 새것으로 바꾸고, 편집기에 input 이벤트를 보내 각 화면의 저장이 돌게 한다.
+ */
+export function HandwritingEditHost() {
+  const [target, setTarget] = useState<{ detail: HandwritingEditDetail; ink: InkData } | null>(null);
+
+  useEffect(() => {
+    const onEdit = (event: Event) => {
+      const detail = (event as CustomEvent<HandwritingEditDetail>).detail;
+      if (!detail?.img) return;
+      void loadInk(detail.img.getAttribute("src") || "")
+        .then((ink) => setTarget({ detail, ink }))
+        .catch((error) => {
+          console.warn("손글씨 획 정보를 불러오지 못했습니다", error);
+          window.alert("이 손글씨의 획 정보를 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.");
+        });
+    };
+    document.addEventListener(HANDWRITING_EDIT_EVENT, onEdit);
+    return () => document.removeEventListener(HANDWRITING_EDIT_EVENT, onEdit);
+  }, []);
+
+  if (!target) return null;
+
+  const { img, frame, editor } = target.detail;
+  return (
+    <HandwritingModal
+      initialInk={target.ink}
+      onCancel={() => setTarget(null)}
+      onInsert={(src) => {
+        setTarget(null);
+        if (!editor.contains(img)) {
+          window.alert("편집 중이던 본문이 바뀌어 손글씨를 바꾸지 못했습니다. 다시 열어 주세요.");
+          return;
+        }
+        const resizedWidth = frame.dataset.resized === "1" ? parseFloat(frame.style.getPropertyValue(INLINE_IMG_WIDTH_VAR)) : NaN;
+        const commit = () => editor.dispatchEvent(new Event("input", { bubbles: true }));
+        img.addEventListener(
+          "load",
+          () => {
+            // 크기를 직접 정해 둔 그림이면 가로는 그대로 두고 새 그림 비율에 맞춰 세로만 바꾼다
+            if (Number.isFinite(resizedWidth) && img.naturalWidth > 0) {
+              applyInlineImageDisplaySize(frame, resizedWidth, (resizedWidth * img.naturalHeight) / img.naturalWidth);
+            }
+            commit();
+          },
+          { once: true },
+        );
+        img.setAttribute("src", src);
+        commit();
+      }}
+    />
+  );
+}

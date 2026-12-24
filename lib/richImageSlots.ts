@@ -4,6 +4,8 @@
  * Photos enter that slot from the camera, the album, or a paste.
  */
 
+import { HANDWRITING_EDIT_EVENT, isHandwritingImage } from "./handwritingInk";
+
 export const INLINE_IMG_CLASS = "rich-inline-img";
 export const INLINE_IMG_WRAP_CLASS = "rich-inline-img-wrap";
 export const INLINE_IMG_DEL_CLASS = "rich-inline-img-del";
@@ -165,6 +167,12 @@ function refreshImageTools(frame: HTMLElement) {
   if (pair) pair.textContent = frameInImageRow(frame) ? "1열로" : "2열로";
   const rep = tools.querySelector('[data-act="rep"]');
   if (rep) rep.textContent = "★ 대표";
+  // 손글씨로 만든 그림에만 「손글씨 수정」을 보인다(획 정보 파일이 있는 그림)
+  const ink = tools.querySelector('[data-act="ink"]') as HTMLElement | null;
+  if (ink) {
+    ink.textContent = "✏️ 손글씨 수정";
+    ink.classList.toggle("is-hidden", !isHandwritingImage(frame.querySelector("img")?.getAttribute("src")));
+  }
   const currentPct = currentSizePercent(frame);
   for (const pct of [25, 50, 75, 100]) {
     const button = tools.querySelector(`[data-act="w${pct}"]`);
@@ -184,7 +192,7 @@ function ensureImageTools(frame: HTMLElement) {
   }
   // "rep"(캘린더 대표 사진)은 일기장 편집 칸(data-rep-photo)에서만 보인다.
   // w25~w100: 편집 칸 폭 대비 크기 버튼 (끌지 않고 한 번에 크기 맞추기)
-  for (const act of ["resize", "pair", "w25", "w50", "w75", "w100", "rep"]) {
+  for (const act of ["ink", "resize", "pair", "w25", "w50", "w75", "w100", "rep"]) {
     if (tools.querySelector(`[data-act="${act}"]`)) continue;
     const button = document.createElement("span");
     button.className = INLINE_IMG_TOOL_CLASS;
@@ -455,6 +463,12 @@ function bindInlineImageResize(editor: HTMLElement) {
         } else if (tool.dataset.act === "pair") {
           exitResizeMode();
           if (toggleImagePair(editor, frame)) editor.dispatchEvent(new Event("input", { bubbles: true }));
+        } else if (tool.dataset.act === "ink") {
+          exitResizeMode();
+          const img = frame.querySelector("img");
+          if (img) {
+            editor.dispatchEvent(new CustomEvent(HANDWRITING_EDIT_EVENT, { bubbles: true, detail: { img, frame, editor } }));
+          }
         } else if (tool.dataset.act === "rep") {
           const img = frame.querySelector("img");
           const src = img?.getAttribute("src") || "";

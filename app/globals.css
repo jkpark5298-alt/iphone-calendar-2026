@@ -15085,3 +15085,11 @@ body {
     margin-left: 0;
   }
 }
+
+/* 손글씨 그림에만 보이는 「✏️ 손글씨 수정」 버튼 */
+.generalInfoRichTextEditor .rich-inline-img-tool[data-act="ink"] {
+  background: #2563eb !important;
+}
+.generalInfoRichTextEditor .rich-inline-img-tool.is-hidden {
+  display: none !important;
+}

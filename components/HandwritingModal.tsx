@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Eraser, Hand, Highlighter, PenLine, Redo2, Trash2, Undo2, X } from "lucide-react";
+import { uploadHandwriting, type InkData } from "../lib/handwritingInk";
 
 /**
  * 손글씨 창 (굿노트 스타일, 1단계)
@@ -10,6 +11,8 @@ import { Eraser, Hand, Highlighter, PenLine, Redo2, Trash2, Undo2, X } from "luc
  * - 펜이 한 번 닿으면 손가락·손바닥 입력은 무시한다(「손가락」 버튼으로 다시 켤 수 있음)
  * - 펜 / 형광펜 / 지우개, 실행 취소·다시 실행, 부드러운 선
  * - 「본문에 넣기」는 그린 부분만 잘라 흰 바탕 PNG로 넘긴다 (일기장·테마·일반정보수집 공통)
+ * - 2단계: 그림과 획 정보를 저장소에 함께 올려, 나중에 「✏️ 손글씨 수정」으로 다시 열어 고칠 수 있다
+ *   (initialInk 로 받은 획을 그대로 펼친다. 서버에 못 올리면 예전처럼 그림만 넣는다)
  */
 
 type Tool = "pen" | "highlighter" | "eraser";
@@ -152,9 +155,13 @@ function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
 export function HandwritingModal({
   onCancel,
   onInsert,
+  initialInk = null,
 }: {
   onCancel: () => void;
-  onInsert: (dataUrl: string) => void;
+  /** 넣을 그림 주소 (저장소 주소, 서버에 못 올렸으면 data: 주소) */
+  onInsert: (src: string) => void;
+  /** 고치기: 예전에 쓴 획 */
+  initialInk?: InkData | null;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -175,6 +182,8 @@ export function HandwritingModal({
   const [fingerDraw, setFingerDraw] = useState(true);
   const [counts, setCounts] = useState({ undo: 0, redo: 0 });
   const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const inkLoadedRef = useRef(false);
 
   useEffect(() => {
     if (!notice) return;
@@ -213,6 +222,24 @@ export function HandwritingModal({
 
   useEffect(() => {
     fitCanvas();
+    // 고치기: 예전 획을 왼쪽 위에 놓는다. 화면보다 크면(아이패드에서 쓰고 아이폰에서 고칠 때) 비율을 지켜 줄인다.
+    if (initialInk && !inkLoadedRef.current && wrapRef.current) {
+      inkLoadedRef.current = true;
+      const { width, height } = wrapRef.current.getBoundingClientRect();
+      const margin = 24;
+      const scale = Math.min(1, (width - margin * 2) / Math.max(1, initialInk.w), (height - margin * 2) / Math.max(1, initialInk.h));
+      strokesRef.current = initialInk.strokes.map((stroke) => ({
+        tool: stroke.tool,
+        color: stroke.color,
+        size: stroke.size * scale,
+        pressure: stroke.pressure,
+        points: stroke.points.map(([x, y, p]) => ({ x: margin + x * scale, y: margin + y * scale, p })),
+      }));
+      redoRef.current = [];
+      redrawAll();
+      syncCounts();
+      if (scale < 1) setNotice("화면에 맞게 줄여서 열었습니다.");
+    }
     const observer = new ResizeObserver(() => fitCanvas());
     if (wrapRef.current) observer.observe(wrapRef.current);
     const prevOverflow = document.body.style.overflow;
@@ -221,6 +248,7 @@ export function HandwritingModal({
       observer.disconnect();
       document.body.style.overflow = prevOverflow;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitCanvas]);
 
   const undo = useCallback(() => {
@@ -372,8 +400,8 @@ export function HandwritingModal({
     setNotice(next ? "손가락으로도 그립니다." : "손가락·손바닥 입력은 무시합니다.");
   };
 
-  /** 그린 부분만 잘라 흰 바탕 PNG로 만든다 */
-  const exportImage = (): string | null => {
+  /** 그린 부분만 잘라 흰 바탕 그림으로 만든다. 획 정보는 잘라 낸 왼쪽 위를 기준으로 담는다. */
+  const exportImage = (): { canvas: HTMLCanvasElement; ink: InkData } | null => {
     const canvas = canvasRef.current;
     const drawn = strokesRef.current.filter((stroke) => stroke.tool !== "eraser");
     if (!canvas || drawn.length === 0) return null;
@@ -410,16 +438,42 @@ export function HandwritingModal({
     ctx.fillRect(0, 0, out.width, out.height);
     const d = dprRef.current;
     ctx.drawImage(canvas, minX * d, minY * d, w * d, h * d, 0, 0, out.width, out.height);
-    return out.toDataURL("image/png");
+    const round1 = (value: number) => Math.round(value * 10) / 10;
+    const ink: InkData = {
+      v: 1,
+      w: round1(w),
+      h: round1(h),
+      strokes: strokesRef.current.map((stroke) => ({
+        tool: stroke.tool,
+        color: stroke.color,
+        size: round1(stroke.size),
+        pressure: stroke.pressure,
+        points: stroke.points.map((point) => [round1(point.x - minX), round1(point.y - minY), Math.round(point.p * 100) / 100] as [number, number, number]),
+      })),
+    };
+    return { canvas: out, ink };
   };
 
-  const insert = () => {
-    const url = exportImage();
-    if (!url) {
+  const insert = async () => {
+    if (saving) return;
+    const result = exportImage();
+    if (!result) {
       setNotice("아직 그린 내용이 없습니다.");
       return;
     }
-    onInsert(url);
+    setSaving(true);
+    try {
+      const png = await new Promise<Blob | null>((resolve) => result.canvas.toBlob(resolve, "image/png"));
+      if (!png) throw new Error("그림을 만들지 못했습니다.");
+      const url = await uploadHandwriting(png, result.ink);
+      onInsert(url);
+    } catch (error) {
+      console.warn("손글씨 저장소 업로드 실패, 그림만 넣습니다", error);
+      window.alert("인터넷 연결 문제로 손글씨를 서버에 저장하지 못해 그림만 넣습니다. 이 손글씨는 나중에 「손글씨 수정」으로 고칠 수 없습니다.");
+      onInsert(result.canvas.toDataURL("image/png"));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const cancel = () => {
@@ -487,8 +541,8 @@ export function HandwritingModal({
           <button type="button" onClick={cancel} title="닫기">
             <X size={18} /> <span>닫기</span>
           </button>
-          <button type="button" className="handwritingInsert" onClick={insert}>
-            본문에 넣기
+          <button type="button" className="handwritingInsert" onClick={() => void insert()} disabled={saving}>
+            {saving ? "저장 중…" : initialInk ? "수정 완료" : "본문에 넣기"}
           </button>
         </div>
       </div>
