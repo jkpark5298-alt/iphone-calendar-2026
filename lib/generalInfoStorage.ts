@@ -62,6 +62,91 @@ const LEGACY_KEYS = [
 export type GeneralInfoPersistResult = {
   ok: boolean;
   message: string;
+  /** 줄이지 않은 정상 저장이면 true(용량 부족으로 Text만 남긴 경우는 false) */
+  complete?: boolean;
+};
+
+/**
+ * 서버에서 전체 목록을 받아 이 기기에 저장한 직후의 서버 확인 값과, 그때 이 기기 저장본의 지문.
+ * 앱을 열 때 서버 확인 값도 같고 이 기기 저장본도 그대로(지문 같음)면 전체(약 220KB)를 다시 받지 않는다.
+ * 이 기기에서 목록을 조금이라도 바꾸면 지문이 달라져서, 올리지 못한 수정이 있어도 반드시 전체를 다시 맞춘다.
+ */
+const GENERAL_INFO_SERVER_SIG_KEY = "general-info-server-sig-v1";
+
+export type GeneralInfoStoredServerSig = { sig: string; count: number };
+
+/**
+ * 이 기기 저장본의 지문: 길이 + FNV-1a 해시.
+ * 저장할 때마다 사진 항목(mediaItems)의 id가 새 시각으로 다시 만들어지므로 그 id는 빼고 계산한다.
+ */
+const readLocalItemsFingerprint = (): string => {
+  const stored = window.localStorage.getItem(GENERAL_INFO_STORAGE_KEY) || "";
+  let raw = stored;
+  try {
+    const parsed = JSON.parse(stored || "[]");
+    if (Array.isArray(parsed)) {
+      raw = JSON.stringify(
+        parsed.map((item) =>
+          item && typeof item === "object" && Array.isArray(item.mediaItems)
+            ? {
+                ...item,
+                mediaItems: item.mediaItems.map((media: unknown) => {
+                  if (!media || typeof media !== "object") return media;
+                  const { id: _ignored, ...rest } = media as Record<string, unknown>;
+                  return rest;
+                }),
+              }
+            : item,
+        ),
+      );
+    }
+  } catch {
+    // 읽을 수 없으면 원래 문자열로 계산한다
+  }
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < raw.length; index += 1) {
+    hash ^= raw.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${raw.length}:${(hash >>> 0).toString(16)}`;
+};
+
+/** 저장된 확인 값. 이 기기 저장본이 그 뒤로 바뀌었으면 null */
+export const readGeneralInfoStoredServerSig = (): GeneralInfoStoredServerSig | null => {
+  if (typeof window === "undefined") return null;
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(GENERAL_INFO_SERVER_SIG_KEY) || "null");
+    if (
+      parsed &&
+      typeof parsed.sig === "string" &&
+      parsed.sig &&
+      typeof parsed.count === "number" &&
+      typeof parsed.fp === "string" &&
+      parsed.fp === readLocalItemsFingerprint()
+    ) {
+      return { sig: parsed.sig, count: parsed.count };
+    }
+  } catch {
+    // 읽지 못하면 없는 것으로 본다
+  }
+  return null;
+};
+
+/** 이 기기 저장본을 방금 서버 목록으로 맞춘 직후에 부른다(지금 저장본의 지문을 함께 남김). */
+export const writeGeneralInfoStoredServerSig = (value: GeneralInfoStoredServerSig | null) => {
+  if (typeof window === "undefined") return;
+  try {
+    if (value) {
+      window.localStorage.setItem(
+        GENERAL_INFO_SERVER_SIG_KEY,
+        JSON.stringify({ ...value, fp: readLocalItemsFingerprint() }),
+      );
+    } else {
+      window.localStorage.removeItem(GENERAL_INFO_SERVER_SIG_KEY);
+    }
+  } catch {
+    // 저장공간이 꽉 차도 앱이 멈추지 않게 한다(다음에 전체를 다시 받을 뿐)
+  }
 };
 
 const normalizeGeneralInfoItemsForLocalStorage = (items: GeneralInfoItem[]) =>
@@ -252,6 +337,7 @@ export const persistGeneralInfoItemsToLocalStorage = (
 
     return {
       ok: true,
+      complete: true,
       message: "이 기기 저장 완료 · 아이폰 용량 보호를 위해 Text/분류 중심으로 저장했습니다.",
     };
   } catch (error) {

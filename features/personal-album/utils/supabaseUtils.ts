@@ -404,7 +404,9 @@ export const uploadFileToSupabaseStorage = async (
   const { error } = await supabase.storage
     .from(TRAVEL_DIARY_BUCKET)
     .upload(filePath, file, {
-      cacheControl: "3600",
+      // 파일 이름이 매번 새로 만들어져 같은 주소의 내용이 바뀌지 않으므로 1년 캐시(다시 볼 때 Supabase에서 다시 받지 않음).
+      // 같은 이름에 덮어쓰는 경우(upsert)만 예전처럼 1시간.
+      cacheControl: options?.upsert ? "3600" : "31536000",
       upsert: Boolean(options?.upsert),
       contentType: file.type || "application/octet-stream",
     });

@@ -8,6 +8,8 @@ import {
   persistGeneralInfoItemsToLocalStorage,
   persistGeneralInfoRemoteIds,
   readGeneralInfoItemsFromLocalStorage,
+  readGeneralInfoStoredServerSig,
+  writeGeneralInfoStoredServerSig,
   readGeneralInfoRemoteIds,
   readGeneralInfoTempDraftIndex,
   removeGeneralInfoRemoteIds,
@@ -163,6 +165,12 @@ export function useTravelDiaryGeneralInfoState({
     return readGeneralInfoItemsFromLocalStorage();
   });
   const generalInfoItemsLocalStorageReadyRef = useRef(false);
+  // 앱을 열 때의 서버 확인 값은 첫 화면을 그리는 동안 읽어 둔다.
+  // (아래 "목록이 바뀌면 이 기기에 저장" 효과가 먼저 돌면서 저장본을 다시 쓰기 때문에, 그 뒤에 읽으면 지문이 달라진다)
+  const startupStoredServerSigRef = useRef<ReturnType<typeof readGeneralInfoStoredServerSig> | undefined>(undefined);
+  if (startupStoredServerSigRef.current === undefined) {
+    startupStoredServerSigRef.current = typeof window === "undefined" ? null : readGeneralInfoStoredServerSig();
+  }
   const [generalInfoSearchTerm, setGeneralInfoSearchTerm] = useState("");
   const [isExtractingGeneralInfoUrl, setIsExtractingGeneralInfoUrl] = useState(false);
   const [generalInfoDetailId, setGeneralInfoDetailId] = useState<number | null>(null);
@@ -441,7 +449,20 @@ export function useTravelDiaryGeneralInfoState({
           const sortedResult = Array.from(map.values()).sort((a, b) => b.id - a.id);
           localOnlyItems = sortedResult.filter((item) => !remoteIdSet.has(item.id));
 
-          persistGeneralInfoItemsToLocalStorage(sortedResult);
+          const persisted = persistGeneralInfoItemsToLocalStorage(sortedResult);
+          // 서버와 똑같이 맞춰 저장했을 때만 확인 값을 남긴다(다음에 앱을 열 때 전체 받기를 건너뛰는 근거).
+          // 올리지 못한 이 기기 전용 글, 지우는 중인 글이 있으면 남기지 않는다.
+          const pendingDelete = restoredItems.some((item) => deletedIds.has(item.id));
+          if (
+            persisted.complete &&
+            data.contentAware === true &&
+            typeof data.sig === "string" &&
+            data.sig &&
+            localOnlyItems.length === 0 &&
+            !pendingDelete
+          ) {
+            writeGeneralInfoStoredServerSig({ sig: data.sig, count: sortedResult.length });
+          }
 
           return sortedResult;
         });
@@ -3320,9 +3341,38 @@ export function useTravelDiaryGeneralInfoState({
     };
   }, [syncActive, syncGeneralInfoIfChanged]);
 
-  // Initial sync from Supabase on mount
+  // 앱을 열 때: 이 기기 저장본이 지난번 서버 목록 그대로이고 서버도 바뀌지 않았으면
+  // 전체(약 220KB)를 다시 받지 않는다(가벼운 확인 1KB 미만). 아니면 예전처럼 전체를 받는다.
   useEffect(() => {
-    void loadGeneralInfoItemsFromSupabase();
+    const stored = startupStoredServerSigRef.current;
+    // 한 번만 쓴다(효과가 다시 돌면 그때는 전체를 받는다)
+    startupStoredServerSigRef.current = null;
+    const localCount = readGeneralInfoItemsFromLocalStorage().length;
+    if (!stored || localCount === 0 || stored.count !== localCount) {
+      void loadGeneralInfoItemsFromSupabase();
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/general-info?probe=1", { cache: "no-store" });
+        const data = await response.json();
+        if (cancelled) return;
+        if (response.ok && data?.ok && data.contentAware === true && data.sig === stored.sig) {
+          generalInfoServerSigRef.current = stored.sig;
+          generalInfoSigContentAwareRef.current = true;
+          generalInfoLastFullLoadAtRef.current = Date.now();
+          setGeneralInfoSupabaseStatus(`일반 정보 Supabase 확인 완료 ${localCount}건 · 변경 없음`);
+          return;
+        }
+      } catch {
+        // 확인하지 못하면 전체를 받는다
+      }
+      if (!cancelled) void loadGeneralInfoItemsFromSupabase();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [loadGeneralInfoItemsFromSupabase]);
 
   const selectedGeneralInfoItem = useMemo(() => {

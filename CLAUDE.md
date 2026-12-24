@@ -79,6 +79,10 @@ Note: `lib/generalInfoHelpers.ts` has its own local `TRAVEL_DIARY_BUCKET = "info
   - With `general_info_items.updated_at` (`supabase/migrations/20261224_general_info_updated_at.sql`, which adds a trigger), the probe is count + latest `updated_at` (`contentAware: true`). The full list (~220KB) is then reloaded only when that changes.
   - Without that column, the probe is the old signature over id/title/category/confirmed/created_at, plus a forced full reload every 5 minutes.
   - The `general-info:reload` window event always forces a reload.
+  - **On app start** the full list is skipped when the stored `general-info-server-sig-v1` (sig + count + fingerprint of the local copy) still matches. Only a probe is sent.
+    - The sig is written only after a complete full-load save with no local-only or pending-delete items.
+    - The fingerprint ignores `mediaItems[].id`, because compaction regenerates those ids on every save.
+    - The stored sig is read during the first render (`startupStoredServerSigRef`), before the auto-persist effect rewrites the local copy.
 - **Schedule polling:** every 30s (and on focus/visible) `probeCalendarSchedulesSig` reads only count + latest `updated_at` of `calendar_schedules`. The full table is fetched only when that differs from `scheduleServerSigRef`, which `loadCalendarSchedulesFromSupabase` sets. Saves must keep setting `updated_at` on every inserted/updated row, otherwise other devices miss edits.
 - **Album polling:** checks only `travel_albums_state.updated_at_kst` (`probeTravelAlbumsUpdatedAt`).
   - `loadTravelAlbumsFromSupabase` dedupes concurrent loads and reuses results for 3s.
