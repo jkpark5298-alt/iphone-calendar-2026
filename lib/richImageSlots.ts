@@ -167,11 +167,14 @@ function refreshImageTools(frame: HTMLElement) {
   if (pair) pair.textContent = frameInImageRow(frame) ? "1열로" : "2열로";
   const rep = tools.querySelector('[data-act="rep"]');
   if (rep) rep.textContent = "★ 대표";
-  // 손글씨로 만든 그림에만 「손글씨 수정」을 보인다(획 정보 파일이 있는 그림)
+  // 손글씨로 만든 그림(획 정보 파일이 있는 그림)은 「손글씨 수정」, 일반 사진은 「사진에 쓰기」
   const ink = tools.querySelector('[data-act="ink"]') as HTMLElement | null;
   if (ink) {
-    ink.textContent = "✏️ 손글씨 수정";
-    ink.classList.toggle("is-hidden", !isHandwritingImage(frame.querySelector("img")?.getAttribute("src")));
+    const src = frame.querySelector("img")?.getAttribute("src") || "";
+    const handwriting = isHandwritingImage(src);
+    ink.textContent = handwriting ? "✏️ 손글씨 수정" : "✏️ 사진에 쓰기";
+    ink.setAttribute("title", handwriting ? "손글씨를 다시 열어 고치기" : "이 사진 위에 펜으로 쓰기");
+    ink.classList.toggle("is-hidden", !src);
   }
   const currentPct = currentSizePercent(frame);
   for (const pct of [25, 50, 75, 100]) {
@@ -181,6 +184,11 @@ function refreshImageTools(frame: HTMLElement) {
     button.setAttribute("title", pct === 100 ? "편집 칸 폭에 맞춤(기본)" : `편집 칸 폭의 ${pct}%`);
     (button as HTMLElement).classList.toggle("is-current", pct === currentPct);
   }
+}
+
+/** 그림 주소가 바뀐 뒤(사진에 쓰기 → 손글씨 그림) 도구 막대 글자를 다시 맞춘다 */
+export function refreshInlineImageTools(frame: HTMLElement) {
+  refreshImageTools(frame);
 }
 
 function ensureImageTools(frame: HTMLElement) {
