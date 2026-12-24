@@ -7,6 +7,7 @@ import { SlotImagePanel } from "./SlotImagePanel";
 import { ClassTagSelect } from "./ClassTagSelect";
 import { EntryLookup, plainSnippet, type LookupHit } from "./EntryLookup";
 import { HandwritingModal } from "./HandwritingModal";
+import { InkNotePagePicker } from "./InkNotePagePicker";
 import { SaveStatusBar, type SaveBarState } from "./SaveStatusBar";
 import { TextToImageModal } from "./TextToImageModal";
 import { appendHashtagToEditor } from "../lib/contentClass";
@@ -107,6 +108,7 @@ export function ThemeBoard({ onBack, initialThemeId = "" }: { onBack: () => void
   const [whiteCellIds, setWhiteCellIds] = useState<string[]>([]);
   const [fontSizePx, setFontSizePx] = useState(15);
   const [showHandwriting, setShowHandwriting] = useState(false);
+  const [showNotePicker, setShowNotePicker] = useState(false);
   const [imageSlotId, setImageSlotId] = useState<string | null>(null);
   const [showTextImage, setShowTextImage] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -582,6 +584,7 @@ export function ThemeBoard({ onBack, initialThemeId = "" }: { onBack: () => void
             }}
             onTextImage={() => setShowTextImage(true)}
             onHandwriting={() => setShowHandwriting(true)}
+            onNotePage={() => setShowNotePicker(true)}
           />
           <div className="collectFormatSlotRow">
             <button
@@ -761,6 +764,23 @@ export function ThemeBoard({ onBack, initialThemeId = "" }: { onBack: () => void
         </div>
       )}
 
+      {showNotePicker && (
+        <InkNotePagePicker
+          onCancel={() => setShowNotePicker(false)}
+          onInsert={(src) => {
+            const editor = editorRef.current;
+            if (editor && src) {
+              editor.focus();
+              enhanceRichInlineImages(editor);
+              if (insertImagesAtSlotOrCaret(editor, [{ src }])) {
+                enhanceRichInlineImages(editor);
+                commitActive();
+              }
+            }
+            setShowNotePicker(false);
+          }}
+        />
+      )}
       {showHandwriting && (
         <HandwritingModal
           onCancel={() => setShowHandwriting(false)}

@@ -6,6 +6,7 @@ import {
   ClipboardPaste,
   ImagePlus,
   Minus,
+  NotebookPen,
   PenLine,
   Plus,
   Redo2,
@@ -37,6 +38,7 @@ export function CollectFormatToolbar({
   onPasteImage,
   onTextImage,
   onHandwriting,
+  onNotePage,
 }: {
   canUndo?: boolean;
   canRedo?: boolean;
@@ -53,6 +55,8 @@ export function CollectFormatToolbar({
   onPasteImage: () => void;
   onTextImage: () => void;
   onHandwriting: () => void;
+  /** 손글씨 노트의 한 쪽 넣기 (주면 버튼이 보인다) */
+  onNotePage?: () => void;
 }) {
   const keepSelection = (e: MouseEvent) => {
     e.preventDefault();
@@ -157,6 +161,12 @@ export function CollectFormatToolbar({
         <PenLine className="collectFormatToolbarIcon" />
         <span>손글씨</span>
       </ToolBtn>
+      {onNotePage ? (
+        <ToolBtn onClick={onNotePage} title="손글씨 노트의 쪽 넣기">
+          <NotebookPen className="collectFormatToolbarIcon" />
+          <span>노트 쪽</span>
+        </ToolBtn>
+      ) : null}
     </div>
   );
 }

@@ -43,6 +43,7 @@ import { ClassTagSelect } from "../components/ClassTagSelect";
 import { EntryLookup, plainSnippet, type LookupHit } from "../components/EntryLookup";
 import { ThemeBoard } from "../components/ThemeBoard";
 import { InkNotesBoard } from "../components/InkNotesBoard";
+import { InkNotePagePicker } from "../components/InkNotePagePicker";
 import { DriveStatusBadge } from "../components/DriveStatusBadge";
 import { appendHashtagToEditor } from "../lib/contentClass";
 import { HandwritingModal } from "../components/HandwritingModal";
@@ -1047,6 +1048,7 @@ export default function HomePage() {
 
   const [diaryImageSlotId, setDiaryImageSlotId] = useState<string | null>(null);
   const [showDiaryHandwritingModal, setShowDiaryHandwritingModal] = useState(false);
+  const [showDiaryNotePicker, setShowDiaryNotePicker] = useState(false);
   const [showDiaryTextToImageModal, setShowDiaryTextToImageModal] = useState(false);
   const [diaryCollectFontSizePx, setDiaryCollectFontSizePx] = useState(15);
   const [diaryLookup, setDiaryLookup] = useState("");
@@ -5861,6 +5863,7 @@ export default function HomePage() {
             }}
             onTextImage={() => setShowDiaryTextToImageModal(true)}
             onHandwriting={() => setShowDiaryHandwritingModal(true)}
+            onNotePage={() => setShowDiaryNotePicker(true)}
           />
           <div className="classTagRow">
             <ClassTagSelect
@@ -5985,6 +5988,15 @@ export default function HomePage() {
             />
           ) : null}
         </div>
+        {showDiaryNotePicker && (
+          <InkNotePagePicker
+            onCancel={() => setShowDiaryNotePicker(false)}
+            onInsert={(src) => {
+              insertDiaryDataUrl(src);
+              setShowDiaryNotePicker(false);
+            }}
+          />
+        )}
         {showDiaryHandwritingModal && (
           <HandwritingModal
             onCancel={() => setShowDiaryHandwritingModal(false)}

@@ -1,7 +1,7 @@
 /**
  * 손글씨 노트(여러 쪽) 저장 — SQL 없이 저장소 파일로 둔다.
  * - 목록: diary-photos/ink-notes/index.json  { v, notes: [{ id, title, pageCount, createdAt, updatedAt }] }
- * - 노트: diary-photos/ink-notes/<id>.json   { v, id, title, pages: [{ id, strokes }], createdAt, updatedAt }
+ * - 노트: diary-photos/ink-notes/<id>.json   { v, id, title, pages: [{ id, strokes, background? }], createdAt, updatedAt }
  * 쪽 좌표는 폭 1000(PAGE_WIDTH) 기준이라 기기마다 화면 크기가 달라도 같은 모양으로 그려진다.
  * 노트를 열 때만 내려받고 반복 조회는 하지 않는다(Supabase 전송량 절약).
  */
@@ -15,7 +15,9 @@ const INDEX_PATH = `${FOLDER}/index.json`;
 export const PAGE_WIDTH = 1000;
 export const PAGE_HEIGHT = 1414;
 
-export type InkNotePage = { id: string; strokes: SavedStroke[] };
+/** 쪽 배경. 없으면 줄(lined) */
+export type PageBackground = "lined" | "grid" | "dot" | "blank";
+export type InkNotePage = { id: string; strokes: SavedStroke[]; background?: PageBackground };
 export type InkNote = { v: 1; id: string; title: string; pages: InkNotePage[]; createdAt: string; updatedAt: string };
 export type InkNoteSummary = { id: string; title: string; pageCount: number; createdAt: string; updatedAt: string };
 type InkNoteIndex = { v: 1; notes: InkNoteSummary[] };
