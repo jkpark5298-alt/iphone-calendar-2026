@@ -363,24 +363,26 @@ const listSignature = (rows: Array<Record<string, unknown>>) =>
  * 본문만 고쳐도 값이 달라지므로 앱이 몇 분마다 전체를 다시 받을 필요가 없다(contentAware: true).
  * 열이 없으면 예전 방식(제목·분류 목록)으로 확인한다.
  */
-let generalInfoHasUpdatedAt: boolean | null = null;
+// 열이 없다고 확인한 시각. SQL을 나중에 실행해도 알아채도록 10분이 지나면 다시 확인한다.
+let generalInfoNoUpdatedAtAt = 0;
+const NO_UPDATED_AT_RECHECK_MS = 10 * 60 * 1000;
 
 async function readListSignature(
   supabase: ReturnType<typeof getSupabaseAdmin>,
 ): Promise<{ sig: string; contentAware: boolean } | { error: string }> {
-  if (generalInfoHasUpdatedAt !== false) {
+  if (Date.now() - generalInfoNoUpdatedAtAt > NO_UPDATED_AT_RECHECK_MS) {
     const latest = await supabase
       .from("general_info_items")
       .select("updated_at", { count: "exact" })
       .order("updated_at", { ascending: false, nullsFirst: false })
       .limit(1);
     if (!latest.error) {
-      generalInfoHasUpdatedAt = true;
+      generalInfoNoUpdatedAtAt = 0;
       const row = (latest.data?.[0] || {}) as { updated_at?: string | null };
       return { sig: `u:${latest.count ?? 0}:${row.updated_at ?? ""}`, contentAware: true };
     }
     if (latest.error.code === "42703" || /updated_at/i.test(latest.error.message)) {
-      generalInfoHasUpdatedAt = false;
+      generalInfoNoUpdatedAtAt = Date.now();
     } else {
       return { error: latest.error.message };
     }
