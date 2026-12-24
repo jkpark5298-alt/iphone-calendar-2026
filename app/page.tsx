@@ -42,6 +42,7 @@ import { SlotImagePanel } from "../components/SlotImagePanel";
 import { ClassTagSelect } from "../components/ClassTagSelect";
 import { EntryLookup, plainSnippet, type LookupHit } from "../components/EntryLookup";
 import { ThemeBoard } from "../components/ThemeBoard";
+import { InkNotesBoard } from "../components/InkNotesBoard";
 import { DriveStatusBadge } from "../components/DriveStatusBadge";
 import { appendHashtagToEditor } from "../lib/contentClass";
 import { HandwritingModal } from "../components/HandwritingModal";
@@ -79,7 +80,7 @@ const PersonalAlbumApp = dynamic(() => import("../features/personal-album/Person
   loading: () => <div style={{ padding: 24, color: "#cbd5e1" }}>개인 앨범 불러오는 중…</div>,
 });
 
-type View = "calendar" | "diary" | "info" | "schedule" | "redDate" | "markDate" | "theme";
+type View = "calendar" | "diary" | "info" | "schedule" | "redDate" | "markDate" | "theme" | "notes";
 /** 기기에 보관하는 일기 본문. pending = 아직 서버에 반영되지 않은 최신 내용 */
 type LocalDiaryEntry = { diaryText: string; voiceText: string; pending?: boolean; savedAt?: string | null };
 type DiarySaveStatus = { date: string; state: "pending" | "saving" | "saved" | "error" | "local" | "loadError"; at: string | null };
@@ -2840,6 +2841,11 @@ export default function HomePage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function openInkNotes() {
+    setView("notes");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function openTheme(themeId = "") {
     setThemeFocusId(themeId);
     setView("theme");
@@ -5493,6 +5499,7 @@ export default function HomePage() {
             <a className="pill-btn compact-pill calendar-nav-infoapp" href={getInformationAppDayUrl(`${currentYear}-${pad(currentMonth)}-${pad(currentDay)}`)} target="_blank" rel="noopener noreferrer" title="정보함 앱에서 이 날짜 보기">🔗 정보함 앱</a>
             <button type="button" className="pill-btn compact-pill calendar-nav-diary" onClick={() => openDatePicker("diary")}>일기장</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-theme" onClick={() => openTheme()}>테마</button>
+            <button type="button" className="pill-btn compact-pill calendar-nav-notes" onClick={openInkNotes}>노트</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-collect" onClick={() => openGeneralInfoCollect(currentMonth, currentDay)}>일반정보수집</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-index" onClick={() => openInfoIndex(currentMonth, currentDay)}>정보인덱스</button>
             <button type="button" className="pill-btn compact-pill calendar-nav-photo" onClick={() => openPhotoBook(currentMonth, currentDay)}>포토북</button>
@@ -9036,12 +9043,13 @@ ${photo.memoText}
 
 
   return (
-    <main className={view === "info" ? "app appInfoWide" : view === "calendar" ? "app appCalendarWide" : view === "diary" || view === "theme" ? "app appFullWide" : "app"}>
+    <main className={view === "info" ? "app appInfoWide" : view === "calendar" ? "app appCalendarWide" : view === "diary" || view === "theme" || view === "notes" ? "app appFullWide" : "app"}>
       {view === "calendar" && CalendarView()}
       {view === "diary" && DiaryView()}
       {view === "theme" && (
         <ThemeBoard initialThemeId={themeFocusId} onBack={() => openCalendar(currentMonth)} />
       )}
+      {view === "notes" && <InkNotesBoard onBack={() => openCalendar(currentMonth)} />}
       {view === "info" && InfoView()}
       {view === "schedule" && ScheduleView()}
       {view === "redDate" && RedDateView()}

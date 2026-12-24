@@ -15104,3 +15104,131 @@ body {
   width: 18px !important;
   height: 18px !important;
 }
+
+/* ===== 손글씨 노트 ===== */
+.calendar-nav-notes { color: #f9a8d4 !important; }
+.inkNotesList {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.inkNotesItem {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+  overflow: hidden;
+}
+.inkNotesOpen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px;
+  border: 0;
+  background: transparent;
+  color: #1f2937;
+  text-align: left;
+  cursor: pointer;
+}
+.inkNotesOpen strong { font-size: 16px; }
+.inkNotesOpen span { font-size: 12px; color: #64748b; }
+.inkNotesDelete {
+  border: 0;
+  padding: 0 14px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-weight: 800;
+  cursor: pointer;
+}
+.inkNoteHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px;
+}
+.inkNoteTitle {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #d5dbe3;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 15px;
+  font-weight: 700;
+  background: #ffffff;
+  color: #1f2937;
+}
+.inkNoteStatus {
+  font-size: 12px;
+  font-weight: 700;
+  color: #15803d;
+  white-space: nowrap;
+}
+.inkNoteStatus.is-dirty,
+.inkNoteStatus.is-saving { color: #64748b; }
+.inkNoteStatus.is-error { color: #dc2626; }
+.inkNoteArea {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.handwritingPaper.inkNotePage {
+  flex: 0 0 auto;
+  border-radius: 6px;
+  /* 쪽마다 같은 줄 수(44줄): 화면 크기가 달라도 글씨와 줄이 같은 자리에 온다 */
+  background-image: linear-gradient(to bottom, transparent calc(100% - 1px), #e5eaf0 calc(100% - 1px));
+  background-size: 100% calc(100% / 44);
+}
+.inkNoteLoading,
+.inkNoteMessage {
+  margin: auto;
+  color: #334155;
+  text-align: center;
+}
+.inkNoteMessage button {
+  margin-top: 10px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid #d5dbe3;
+  background: #ffffff;
+  font-weight: 700;
+}
+.inkNotePager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.inkNotePager button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #d5dbe3;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.inkNotePager button:disabled { opacity: 0.4; cursor: default; }
+.inkNotePageNo {
+  min-width: 64px;
+  text-align: center;
+  font-weight: 800;
+  color: #1f2937;
+}
+@media (max-width: 820px) {
+  .inkNotePager button span { display: none; }
+  .inkNotePager button { padding: 0 10px; }
+}

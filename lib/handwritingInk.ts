@@ -9,9 +9,10 @@ import { isSupabaseConfigured, supabase } from "./supabaseClient";
 export const HANDWRITING_BUCKET = "diary-photos";
 const HANDWRITING_FOLDER = "handwriting";
 
-export type InkTool = "pen" | "highlighter" | "eraser";
+import type { SavedStroke } from "./inkCore";
+
 /** 저장용 획: 점은 [x, y, 힘] (그림 왼쪽 위 기준 좌표) */
-export type InkStroke = { tool: InkTool; color: string; size: number; pressure: boolean; points: Array<[number, number, number]> };
+export type InkStroke = SavedStroke;
 export type InkData = { v: 1; w: number; h: number; strokes: InkStroke[] };
 
 /** 그림 주소 → 획 정보 주소. 손글씨로 만든 그림이 아니면 null */
