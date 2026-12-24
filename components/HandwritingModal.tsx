@@ -6,13 +6,15 @@ import { Eraser, Hand, Highlighter, PenLine, Redo2, Trash2, Undo2, X } from "luc
 /**
  * 손글씨 창 (굿노트 스타일, 1단계)
  * - 화면 가득 캔버스, 애플 펜슬 필압(누르는 힘)에 따라 굵기가 바뀐다
+ * - 손가락·마우스는 힘을 알 수 없어 움직이는 속도로 굵기를 바꾼다(천천히 굵게, 빠르게 가늘게) — 아이폰용
  * - 펜이 한 번 닿으면 손가락·손바닥 입력은 무시한다(「손가락」 버튼으로 다시 켤 수 있음)
  * - 펜 / 형광펜 / 지우개, 실행 취소·다시 실행, 부드러운 선
  * - 「본문에 넣기」는 그린 부분만 잘라 흰 바탕 PNG로 넘긴다 (일기장·테마·일반정보수집 공통)
  */
 
 type Tool = "pen" | "highlighter" | "eraser";
-type Point = { x: number; y: number; p: number };
+/** p: 굵기용 힘 0~1 (펜은 실제 필압, 손가락·마우스는 속도로 만든 값), t: 시각(ms) */
+type Point = { x: number; y: number; p: number; t?: number };
 type Stroke = { tool: Tool; color: string; size: number; pressure: boolean; points: Point[] };
 
 const PEN_COLORS = ["#1a2430", "#dc2626", "#2563eb", "#16a34a", "#ea580c", "#7c3aed"];
@@ -254,14 +256,23 @@ export function HandwritingModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [undo, redo]);
 
-  const pointFrom = (event: PointerEvent | React.PointerEvent): Point => {
+  /**
+   * 화면 좌표 → 캔버스 점. 펜은 실제 필압을 쓰고, 손가락·마우스는 바로 앞 점과의 속도로 힘을 만든다
+   * (빠를수록 가늘게). 갑자기 바뀌지 않게 앞 값과 섞는다.
+   */
+  const pointFrom = (event: PointerEvent | React.PointerEvent, prev?: Point): Point => {
     const rect = canvasRef.current!.getBoundingClientRect();
-    const pen = event.pointerType === "pen";
-    return {
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
-      p: pen && event.pressure > 0 ? event.pressure : 0.5,
-    };
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const t = event.timeStamp;
+    if (event.pointerType === "pen") {
+      return { x, y, t, p: event.pressure > 0 ? event.pressure : 0.5 };
+    }
+    if (!prev || prev.t === undefined) return { x, y, t, p: 0.55 };
+    const dt = Math.max(1, t - prev.t);
+    const speed = Math.hypot(x - prev.x, y - prev.y) / dt; // px/ms
+    const target = Math.min(0.75, Math.max(0.2, 0.75 - speed * 0.28));
+    return { x, y, t, p: prev.p * 0.65 + target * 0.35 };
   };
 
   /** 그리는 중: 펜·형광펜은 윗장에 획 전체를 다시 그리고(끝나면 본장에 옮김), 지우개만 본장에서 바로 지운다 */
@@ -301,7 +312,8 @@ export function HandwritingModal({
       tool,
       color: tool === "highlighter" ? highlightColor : penColor,
       size,
-      pressure: event.pointerType === "pen",
+      // 펜 도구는 손가락·마우스도 굵기가 변하는 선으로 그린다(속도로 만든 힘)
+      pressure: tool === "pen",
       points: [pointFrom(event)],
     };
     currentRef.current = stroke;
@@ -315,8 +327,8 @@ export function HandwritingModal({
     const native = event.nativeEvent as PointerEvent;
     const samples = typeof native.getCoalescedEvents === "function" ? native.getCoalescedEvents() : [];
     for (const sample of samples.length ? samples : [native]) {
-      const point = pointFrom(sample);
       const last = stroke.points[stroke.points.length - 1];
+      const point = pointFrom(sample, last);
       if (last && Math.abs(last.x - point.x) < 0.5 && Math.abs(last.y - point.y) < 0.5) continue;
       stroke.points.push(point);
     }

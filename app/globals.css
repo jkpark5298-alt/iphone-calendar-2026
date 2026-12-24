@@ -15045,6 +15045,33 @@ body {
   pointer-events: none;
 }
 @media (max-width: 820px) {
+  /* 아이폰: 도구 줄을 작게 해 쓸 공간을 넓힌다 */
+  .handwritingOverlay {
+    gap: 4px;
+  }
+  .handwritingBar {
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  .handwritingGroup {
+    gap: 3px;
+  }
+  .handwritingGroup button {
+    min-height: 32px;
+    padding: 0 7px;
+  }
+  .handwritingColors {
+    gap: 4px;
+  }
+  .handwritingGroup .handwritingColor {
+    width: 24px;
+    min-height: 24px;
+    height: 24px;
+  }
+  .handwritingSize {
+    font-size: 0;
+    gap: 0;
+  }
   .handwritingGroup button span {
     display: none;
   }
@@ -15052,7 +15079,7 @@ body {
     padding: 0 12px;
   }
   .handwritingSize input {
-    width: 80px;
+    width: 70px;
   }
   .handwritingActions {
     margin-left: 0;
