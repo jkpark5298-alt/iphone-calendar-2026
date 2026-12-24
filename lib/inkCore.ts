@@ -88,6 +88,28 @@ function densifyStroke(points: InkPoint[]): InkPoint[] {
   return out;
 }
 
+/**
+ * 촘촘한 중심선을 앞뒤 몇 점의 평균으로 고른다(펜 좌표의 잔떨림 제거). 처음·끝 점은 그대로 둔다.
+ * 2px 간격이라 radius 3 = 앞뒤 약 6px: 글씨 모양(꺾임)은 거의 그대로이고 들쭉날쭉만 사라진다.
+ */
+function smoothLine(points: InkPoint[], radius = 3): InkPoint[] {
+  if (points.length <= 2) return points;
+  const out: InkPoint[] = new Array(points.length);
+  for (let i = 0; i < points.length; i += 1) {
+    // 끝에 가까울수록 창을 줄여 처음·끝이 끌려가지 않게 한다
+    const r = Math.min(radius, i, points.length - 1 - i);
+    let sx = 0;
+    let sy = 0;
+    for (let j = i - r; j <= i + r; j += 1) {
+      sx += points[j].x;
+      sy += points[j].y;
+    }
+    const n = r * 2 + 1;
+    out[i] = { x: sx / n, y: sy / n, p: points[i].p };
+  }
+  return out;
+}
+
 export function drawStroke(ctx: CanvasRenderingContext2D, stroke: LiveStroke) {
   const points = stroke.points;
   if (points.length === 0) return;
@@ -108,13 +130,14 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: LiveStroke) {
   } else if (stroke.tool === "pen" && stroke.pressure) {
     // 필압 펜: 중심선을 2px 간격으로 촘촘히 나눈 뒤, 점마다 굵기만큼 양옆으로 벌린 외곽선을 한 번에 채운다.
     // (조각마다 따로 그리면 이음매 자국이 보이고, 드문 점으로 외곽선을 만들면 꺾이는 곳이 부푼다)
-    const dense = densifyStroke(points);
+    const dense = smoothLine(densifyStroke(points));
     const radius = (i: number) => (width * pressureFactor(dense[i].p)) / 2;
     const left: Array<[number, number]> = [];
     const right: Array<[number, number]> = [];
     for (let i = 0; i < dense.length; i += 1) {
-      const prev = dense[Math.max(0, i - 1)];
-      const next = dense[Math.min(dense.length - 1, i + 1)];
+      // 방향은 앞뒤 두 점씩(약 8px) 보고 정한다: 펜 위치의 잔떨림이 외곽선 들쭉날쭉으로 번지지 않게
+      const prev = dense[Math.max(0, i - 2)];
+      const next = dense[Math.min(dense.length - 1, i + 2)];
       let dx = next.x - prev.x;
       let dy = next.y - prev.y;
       const len = Math.hypot(dx, dy) || 1;

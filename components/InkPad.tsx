@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, type ReactNode } from "react";
-import { drawStroke, type InkPoint, type InkTool, type LiveStroke } from "../lib/inkCore";
+import { baseWidth, drawStroke, type InkPoint, type InkTool, type LiveStroke } from "../lib/inkCore";
 
 /**
  * 손글씨 캔버스 (손글씨 창·손글씨 노트 공용)
@@ -46,6 +46,14 @@ export const InkPad = forwardRef<InkPadHandle, Props>(function InkPad(
   const strokesRef = useRef<LiveStroke[]>([]);
   const redoRef = useRef<LiveStroke[]>([]);
   const currentRef = useRef<LiveStroke | null>(null);
+  /** 화면 그리기는 한 화면 주기(requestAnimationFrame)에 한 번만 한다 */
+  const frameRef = useRef<number | null>(null);
+  /** 펜 예측 점(아직 오지 않은 앞쪽 몇 점): 그리기에만 쓰고 저장하지 않는다 → 펜 끝을 덜 늦게 따라온다 */
+  const predictedRef = useRef<InkPoint[]>([]);
+  /** 윗장에서 지난번에 그린 영역(캔버스 px). 다음에 이 부분만 지운다 */
+  /** 획을 시작할 때 잰 캔버스 위치(점마다 재면 브라우저가 매번 배치를 다시 계산해 느려진다) */
+  const rectRef = useRef<DOMRect | null>(null);
+  const liveDirtyRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const activePointerRef = useRef<number | null>(null);
   const penSeenRef = useRef(false);
   const fingerRef = useRef(fingerDraw);
@@ -144,12 +152,16 @@ export const InkPad = forwardRef<InkPadHandle, Props>(function InkPad(
    * (빠를수록 가늘게). 갑자기 바뀌지 않게 앞 값과 섞는다.
    */
   const pointFrom = (event: PointerEvent | React.PointerEvent, prev?: InkPoint): InkPoint => {
-    const rect = canvasRef.current!.getBoundingClientRect();
+    const rect = rectRef.current ?? canvasRef.current!.getBoundingClientRect();
     const scale = scaleRef.current;
     const x = (event.clientX - rect.left) / scale;
     const y = (event.clientY - rect.top) / scale;
     const t = event.timeStamp;
-    if (event.pointerType === "pen") return { x, y, t, p: event.pressure > 0 ? event.pressure : 0.5 };
+    if (event.pointerType === "pen") {
+      const raw = event.pressure > 0 ? event.pressure : 0.5;
+      // 필압 값의 잔떨림이 굵기 흔들림으로 보이지 않게 앞 값과 섞는다
+      return { x, y, t, p: prev ? prev.p * 0.6 + raw * 0.4 : raw };
+    }
     if (!prev || prev.t === undefined) return { x, y, t, p: 0.55 };
     const dt = Math.max(1, t - prev.t);
     const speed = (Math.hypot(x - prev.x, y - prev.y) * scale) / dt;
@@ -160,8 +172,38 @@ export const InkPad = forwardRef<InkPadHandle, Props>(function InkPad(
   /** 그리는 중: 펜·형광펜은 윗장에 획 전체를 다시 그리고, 지우개만 본장에서 바로 지운다 */
   const drawLive = (stroke: LiveStroke) => {
     if (stroke.tool !== "eraser") {
-      const ctx = prepare(liveRef.current);
-      if (ctx) drawStroke(ctx, stroke);
+      const canvas = liveRef.current;
+      const ctx = canvas?.getContext("2d");
+      if (!canvas || !ctx) return;
+      const predicted = predictedRef.current;
+      const shown = predicted.length ? { ...stroke, points: [...stroke.points, ...predicted] } : stroke;
+      const k = dprRef.current * scaleRef.current;
+      // 쪽 전체가 아니라 지난번 그린 곳만 지운다(아이패드에서 큰 캔버스를 매번 지우는 비용을 줄임)
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const dirty = liveDirtyRef.current;
+      if (dirty) ctx.clearRect(dirty.x, dirty.y, dirty.w, dirty.h);
+      else ctx.clearRect(0, 0, canvas.width, canvas.height);
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const point of shown.points) {
+        if (point.x < minX) minX = point.x;
+        if (point.y < minY) minY = point.y;
+        if (point.x > maxX) maxX = point.x;
+        if (point.y > maxY) maxY = point.y;
+      }
+      const pad = baseWidth(shown) * 1.7 + 4 / scaleRef.current;
+      const x = Math.max(0, Math.floor((minX - pad) * k));
+      const y = Math.max(0, Math.floor((minY - pad) * k));
+      liveDirtyRef.current = {
+        x,
+        y,
+        w: Math.min(canvas.width, Math.ceil((maxX + pad) * k)) - x,
+        h: Math.min(canvas.height, Math.ceil((maxY + pad) * k)) - y,
+      };
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      drawStroke(ctx, shown);
       return;
     }
     const ctx = canvasRef.current?.getContext("2d");
@@ -171,6 +213,25 @@ export const InkPad = forwardRef<InkPadHandle, Props>(function InkPad(
     const pts = stroke.points;
     drawStroke(ctx, { ...stroke, points: pts.length === 1 ? pts : pts.slice(Math.max(0, pts.length - 3)) });
   };
+
+  /** 다음 화면 주기에 한 번 그린다(펜은 1초에 수백 번 움직임을 보내므로 매번 그리면 밀린다) */
+  const scheduleLive = () => {
+    if (frameRef.current !== null) return;
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = null;
+      const stroke = currentRef.current;
+      if (stroke) drawLive(stroke);
+    });
+  };
+
+  const cancelFrame = () => {
+    if (frameRef.current !== null) {
+      window.cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+  };
+
+  useEffect(() => cancelFrame, []);
 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (event.pointerType === "pen" && !penSeenRef.current) {
@@ -183,6 +244,7 @@ export const InkPad = forwardRef<InkPadHandle, Props>(function InkPad(
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.preventDefault();
     activePointerRef.current = event.pointerId;
+    rectRef.current = event.currentTarget.getBoundingClientRect();
     event.currentTarget.setPointerCapture(event.pointerId);
     const stroke: LiveStroke = {
       tool,
@@ -193,6 +255,7 @@ export const InkPad = forwardRef<InkPadHandle, Props>(function InkPad(
       points: [pointFrom(event)],
     };
     currentRef.current = stroke;
+    predictedRef.current = [];
     drawLive(stroke);
   };
 
@@ -209,19 +272,38 @@ export const InkPad = forwardRef<InkPadHandle, Props>(function InkPad(
       if (last && Math.abs(last.x - point.x) < minStep && Math.abs(last.y - point.y) < minStep) continue;
       stroke.points.push(point);
     }
-    drawLive(stroke);
+    // 펜의 예측 점(지원하는 브라우저만). 지우개는 실제로 지우므로 쓰지 않는다
+    const predicted = stroke.tool !== "eraser" && typeof native.getPredictedEvents === "function" ? native.getPredictedEvents() : [];
+    let prev = stroke.points[stroke.points.length - 1];
+    predictedRef.current = predicted.slice(0, 3).map((sample) => (prev = pointFrom(sample, prev)));
+    if (stroke.tool === "eraser") drawLive(stroke); // 지우개는 바로 지워야 자연스럽고, 몇 점만 그려 가볍다
+    else scheduleLive();
   };
 
   const finishStroke = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (event.pointerId !== activePointerRef.current) return;
     activePointerRef.current = null;
+    rectRef.current = null;
     const stroke = currentRef.current;
     currentRef.current = null;
     if (!stroke) return;
+    cancelFrame();
+    predictedRef.current = [];
     strokesRef.current.push(stroke);
     redoRef.current = [];
-    if (stroke.tool !== "eraser") prepare(liveRef.current);
-    redrawAll(); // 끝부분까지 정확히 반영
+    if (stroke.tool === "eraser") {
+      redrawAll(); // 지운 자리를 정확히 반영
+    } else {
+      // 끝난 획만 본장에 더한다(쪽 전체를 다시 그리지 않아 다음 획을 바로 시작할 수 있다)
+      prepare(liveRef.current);
+      liveDirtyRef.current = null;
+      const ctx = canvasRef.current?.getContext("2d");
+      if (ctx) {
+        const k = dprRef.current * scaleRef.current;
+        ctx.setTransform(k, 0, 0, k, 0, 0);
+        drawStroke(ctx, stroke);
+      }
+    }
     notify();
   };
 
