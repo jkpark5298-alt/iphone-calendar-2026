@@ -143,10 +143,13 @@ const generalInfoStoragePaths = (item: GeneralInfoItem) => {
 
 export interface UseTravelDiaryGeneralInfoStateProps {
   showPasteHint: (msg: string) => void;
+  /** 일반정보수집·정보 화면을 보고 있을 때만 true: 이때만 30초마다 서버 변경을 확인한다(Supabase 전송량 절약). */
+  syncActive?: boolean;
 }
 
 export function useTravelDiaryGeneralInfoState({
-  showPasteHint
+  showPasteHint,
+  syncActive = true,
 }: UseTravelDiaryGeneralInfoStateProps) {
   
 
@@ -301,6 +304,8 @@ export function useTravelDiaryGeneralInfoState({
   /** 서버 목록 변경 확인용: 마지막 전체 불러오기의 서명과 시각 */
   const generalInfoServerSigRef = useRef("");
   const generalInfoLastFullLoadAtRef = useRef(0);
+  /** 서버 확인 값이 본문 수정까지 알아채는지(updated_at 열 있음). false면 몇 분마다 전체를 다시 받는다. */
+  const generalInfoSigContentAwareRef = useRef(false);
 
   // --- Chapter 3 일반 정보 Supabase CRUD 헬퍼 (API Router 호출 복원) ---
   const loadGeneralInfoItemsFromSupabase = useCallback(async () => {
@@ -329,6 +334,7 @@ export function useTravelDiaryGeneralInfoState({
         }
 
         generalInfoServerSigRef.current = typeof data.sig === "string" ? data.sig : "";
+        generalInfoSigContentAwareRef.current = data.contentAware === true;
         generalInfoLastFullLoadAtRef.current = Date.now();
 
         const remoteItems = Array.isArray(data.items) ? data.items : [];
@@ -3249,12 +3255,14 @@ export function useTravelDiaryGeneralInfoState({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [isGeneralInfoDraftDirty, persistGeneralInfoTempDraft]);
 
-  // 목록이 바뀌었을 때만 전체를 받는다.
-  // 전에는 30초마다 전체(약 300KB)를 받아 Supabase 전송량을 많이 썼다.
-  // 지금은 가벼운 확인(약 10KB)만 하고, 바뀌었거나 5분이 지났을 때만 전체를 받는다.
+  // 목록이 바뀌었을 때만 전체(약 220KB)를 받는다.
+  // 서버 확인 값이 본문 수정까지 알아채면(updated_at 열) 가벼운 확인(1KB 미만)만 하고 바뀐 경우에만 전체를 받는다.
+  // 열이 없을 때만 본문 수정을 놓치지 않도록 5분마다 전체를 다시 받는다.
   const syncGeneralInfoIfChanged = useCallback(async () => {
     const FULL_RELOAD_MS = 5 * 60 * 1000;
-    const stale = Date.now() - generalInfoLastFullLoadAtRef.current > FULL_RELOAD_MS;
+    const stale =
+      !generalInfoSigContentAwareRef.current &&
+      Date.now() - generalInfoLastFullLoadAtRef.current > FULL_RELOAD_MS;
     if (stale || !generalInfoServerSigRef.current) {
       await loadGeneralInfoItemsFromSupabase();
       return;
@@ -3266,6 +3274,7 @@ export function useTravelDiaryGeneralInfoState({
         await loadGeneralInfoItemsFromSupabase();
         return;
       }
+      if (typeof data.contentAware === "boolean") generalInfoSigContentAwareRef.current = data.contentAware;
       if (data.sig !== generalInfoServerSigRef.current) {
         await loadGeneralInfoItemsFromSupabase();
       }
@@ -3274,18 +3283,30 @@ export function useTravelDiaryGeneralInfoState({
     }
   }, [loadGeneralInfoItemsFromSupabase]);
 
-  // Tab visibility change and periodic (30s) polling sync from Supabase
+  // 사진을 Drive로 옮긴 뒤 글의 사진 주소가 바뀌므로 목록을 바로 새로 받는다.
   useEffect(() => {
+    const handleReload = () => void loadGeneralInfoItemsFromSupabase();
+    window.addEventListener("general-info:reload", handleReload);
+    return () => window.removeEventListener("general-info:reload", handleReload);
+  }, [loadGeneralInfoItemsFromSupabase]);
+
+  // 정보 화면을 보고 있을 때만: 화면에 들어올 때 한 번, 앱으로 돌아올 때, 30초마다 서버 변경을 확인한다.
+  // (달력·일기장만 볼 때는 확인하지 않는다 — Supabase 전송량 절약)
+  useEffect(() => {
+    if (!syncActive) return;
+    // 앱을 막 연 때(처음 불러오기가 진행 중이거나 방금 끝남)는 다시 확인하지 않는다.
+    const justLoaded =
+      generalInfoLoadInFlightRef.current ||
+      generalInfoLastFullLoadAtRef.current === 0 ||
+      Date.now() - generalInfoLastFullLoadAtRef.current < 15000;
+    if (!justLoaded) void syncGeneralInfoIfChanged();
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         void syncGeneralInfoIfChanged();
       }
     };
-
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    // 사진을 Drive로 옮긴 뒤 글의 사진 주소가 바뀌므로 목록을 바로 새로 받는다.
-    const handleReload = () => void loadGeneralInfoItemsFromSupabase();
-    window.addEventListener("general-info:reload", handleReload);
 
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -3295,10 +3316,9 @@ export function useTravelDiaryGeneralInfoState({
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("general-info:reload", handleReload);
       clearInterval(interval);
     };
-  }, [loadGeneralInfoItemsFromSupabase, syncGeneralInfoIfChanged]);
+  }, [syncActive, syncGeneralInfoIfChanged]);
 
   // Initial sync from Supabase on mount
   useEffect(() => {

@@ -336,7 +336,7 @@ const upsertGeneralInfoRow = async (
 /**
  * 목록이 바뀌었는지 알려 주는 짧은 값.
  * 글 추가·삭제, 제목·분류·확정 여부 변경이 있으면 값이 달라진다.
- * (본문만 고친 경우는 달라지지 않아서, 앱이 몇 분에 한 번 전체를 다시 받는다.)
+ * (updated_at 열이 없을 때 쓰는 예전 방식. 본문만 고친 경우는 달라지지 않아서, 앱이 몇 분에 한 번 전체를 다시 받는다.)
  */
 const SIGNATURE_COLUMNS = "id, title, primary_category, secondary_category, third_category, confirmed, created_at";
 
@@ -358,34 +358,71 @@ const listSignature = (rows: Array<Record<string, unknown>>) =>
     .digest("hex")
     .slice(0, 16);
 
+/**
+ * updated_at 열(20261224_general_info_updated_at.sql)이 있으면 "개수 + 마지막 수정 시각"만 읽는다(1KB 미만).
+ * 본문만 고쳐도 값이 달라지므로 앱이 몇 분마다 전체를 다시 받을 필요가 없다(contentAware: true).
+ * 열이 없으면 예전 방식(제목·분류 목록)으로 확인한다.
+ */
+let generalInfoHasUpdatedAt: boolean | null = null;
+
+async function readListSignature(
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+): Promise<{ sig: string; contentAware: boolean } | { error: string }> {
+  if (generalInfoHasUpdatedAt !== false) {
+    const latest = await supabase
+      .from("general_info_items")
+      .select("updated_at", { count: "exact" })
+      .order("updated_at", { ascending: false, nullsFirst: false })
+      .limit(1);
+    if (!latest.error) {
+      generalInfoHasUpdatedAt = true;
+      const row = (latest.data?.[0] || {}) as { updated_at?: string | null };
+      return { sig: `u:${latest.count ?? 0}:${row.updated_at ?? ""}`, contentAware: true };
+    }
+    if (latest.error.code === "42703" || /updated_at/i.test(latest.error.message)) {
+      generalInfoHasUpdatedAt = false;
+    } else {
+      return { error: latest.error.message };
+    }
+  }
+
+  const probe = await supabase
+    .from("general_info_items")
+    .select(SIGNATURE_COLUMNS)
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (probe.error) return { error: probe.error.message };
+  return { sig: listSignature(probe.data || []), contentAware: false };
+}
+
 export async function GET(request: NextRequest) {
   try {
     const supabase = getSupabaseAdmin();
 
-    // 확인만 하는 요청: 본문·사진 정보를 빼고 가볍게 보낸다 (전체의 약 3%)
+    // 확인만 하는 요청: 본문·사진 정보를 빼고 가볍게 보낸다
     if (request.nextUrl.searchParams.get("probe") === "1") {
-      const probe = await supabase
-        .from("general_info_items")
-        .select(SIGNATURE_COLUMNS)
-        .order("created_at", { ascending: false })
-        .limit(300);
-      if (probe.error) {
+      const probe = await readListSignature(supabase);
+      if ("error" in probe) {
         return NextResponse.json(
-          { ok: false, error: "일반 정보 확인 실패", detail: probe.error.message },
+          { ok: false, error: "일반 정보 확인 실패", detail: probe.error },
           { status: 500 },
         );
       }
       return NextResponse.json(
-        { ok: true, sig: listSignature(probe.data || []), count: (probe.data || []).length },
+        { ok: true, sig: probe.sig, contentAware: probe.contentAware },
         { headers: { "Cache-Control": "no-store" } },
       );
     }
 
-    const { data, error } = await supabase
-      .from("general_info_items")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(300);
+    // 확인 값은 전체 목록과 같은 방식으로 따로 구해야 다음 확인과 비교가 맞는다.
+    const [{ data, error }, signature] = await Promise.all([
+      supabase
+        .from("general_info_items")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(300),
+      readListSignature(supabase),
+    ]);
 
     if (error) {
       return NextResponse.json(
@@ -400,7 +437,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      sig: listSignature(data || []),
+      sig: "error" in signature ? "" : signature.sig,
+      contentAware: "error" in signature ? false : signature.contentAware,
       items: (data || []).map(fromDbRow),
     });
   } catch (error) {

@@ -75,7 +75,11 @@ Note: `lib/generalInfoHelpers.ts` has its own local `TRAVEL_DIARY_BUCKET = "info
 
 ### Sync patterns (keep Supabase egress low; the free plan is 5GB/month)
 - **Diary autosave:** debounced (0.7s), serialized save queue. Unsynced text is kept in localStorage with `pending: true` and wins on reload. The `[저장]` button flushes the queue immediately.
-- **일반정보수집 polling:** every 30s it calls `GET /api/general-info?probe=1`, a small signature over id/title/category/confirmed/created_at. The full list is reloaded only when the signature changes or 5 minutes have passed. The `general-info:reload` window event forces a reload.
+- **일반정보수집 polling:** only while `view === "info"` (`syncActive` option of the hook). It checks on entering the view, on returning to the app, and every 30s via `GET /api/general-info?probe=1`.
+  - With `general_info_items.updated_at` (`supabase/migrations/20261224_general_info_updated_at.sql`, which adds a trigger), the probe is count + latest `updated_at` (`contentAware: true`). The full list (~220KB) is then reloaded only when that changes.
+  - Without that column, the probe is the old signature over id/title/category/confirmed/created_at, plus a forced full reload every 5 minutes.
+  - The `general-info:reload` window event always forces a reload.
+- **Schedule polling:** every 30s (and on focus/visible) `probeCalendarSchedulesSig` reads only count + latest `updated_at` of `calendar_schedules`. The full table is fetched only when that differs from `scheduleServerSigRef`, which `loadCalendarSchedulesFromSupabase` sets. Saves must keep setting `updated_at` on every inserted/updated row, otherwise other devices miss edits.
 - **Album polling:** checks only `travel_albums_state.updated_at_kst` (`probeTravelAlbumsUpdatedAt`).
   - `loadTravelAlbumsFromSupabase` dedupes concurrent loads and reuses results for 3s.
   - Saves call `forgetRecentTravelAlbumsLoad()` so the pre-save merge always reads fresh data.

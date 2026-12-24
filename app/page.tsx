@@ -727,6 +727,8 @@ export default function HomePage() {
   const scheduleTitleInputRef = useRef<HTMLInputElement | null>(null);
   const scheduleSyncChainRef = useRef<Promise<unknown>>(Promise.resolve());
   const scheduleSaveGenRef = useRef(0);
+  /** 마지막으로 받은 서버 일정 목록의 확인 값(개수 + 마지막 수정 시각). 같으면 전체를 다시 받지 않는다. */
+  const scheduleServerSigRef = useRef("");
   const scheduleLatestRef = useRef<Record<string, ScheduleItem[]> | null>(null);
   const scheduleCopySpanRef = useRef(0);
   // 외부 캘린더(ICS 파일·구독 주소·네이버) 가져오기
@@ -818,6 +820,8 @@ export default function HomePage() {
 
   const infoState = useTravelDiaryGeneralInfoState({
     showPasteHint: showGeneralInfoPasteHint,
+    // 정보 화면을 볼 때만 서버 변경을 확인한다(달력·일기장에서는 확인하지 않음)
+    syncActive: view === "info",
   });
   const [instaLoading, setInstaLoading] = useState(false);
   const [geminiApiKey, setGeminiApiKey] = useState("");
@@ -1498,6 +1502,23 @@ export default function HomePage() {
     localStorage.setItem("iphone-calendar-2026-marks", JSON.stringify(nextMarks));
   }
 
+  function calendarSchedulesSig(count: number, latestUpdatedAt: unknown) {
+    const time = typeof latestUpdatedAt === "string" ? Date.parse(latestUpdatedAt) : NaN;
+    return `${count}:${Number.isFinite(time) ? time : 0}`;
+  }
+
+  /** 서버 일정이 바뀌었는지 가볍게 확인한다(1KB 미만). 실패하면 null. */
+  async function probeCalendarSchedulesSig(): Promise<string | null> {
+    if (!isSupabaseConfigured || !supabase) return null;
+    const { data, count, error } = await supabase
+      .from("calendar_schedules")
+      .select("updated_at", { count: "exact" })
+      .order("updated_at", { ascending: false, nullsFirst: false })
+      .limit(1);
+    if (error) return null;
+    return calendarSchedulesSig(count ?? 0, (data?.[0] as { updated_at?: unknown } | undefined)?.updated_at);
+  }
+
   async function loadCalendarSchedulesFromSupabase() {
     if (!isSupabaseConfigured || !supabase) return null;
 
@@ -1512,6 +1533,17 @@ export default function HomePage() {
       console.warn("Supabase schedule load error:", error.message);
       return null;
     }
+
+    let latestUpdatedAt = "";
+    let latestTime = -1;
+    (data || []).forEach((row: any) => {
+      const time = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
+      if (Number.isFinite(time) && time > latestTime) {
+        latestTime = time;
+        latestUpdatedAt = row.updated_at;
+      }
+    });
+    scheduleServerSigRef.current = calendarSchedulesSig((data || []).length, latestUpdatedAt || null);
 
     const nextSchedules: Record<string, ScheduleItem[]> = {};
     (data || []).forEach((row: any) => {
@@ -2362,8 +2394,13 @@ export default function HomePage() {
       if (Date.now() - savedAt < 35000) return;
 
       const genAtStart = scheduleSaveGenRef.current;
-      void loadCalendarSchedulesFromSupabase().then(remoteSchedules => {
-        if (!remoteSchedules) return; // 네트워크 오류 → 로컬 유지
+      // 30초마다 전체(약 17KB)를 받던 것을, 개수·수정 시각만 먼저 확인하고 바뀌었을 때만 전체를 받도록 바꿈(Supabase 전송량 절약)
+      void probeCalendarSchedulesSig().then(sig => {
+        if (sig && scheduleServerSigRef.current && sig === scheduleServerSigRef.current) return null;
+        if (scheduleSaveGenRef.current !== genAtStart) return null;
+        return loadCalendarSchedulesFromSupabase();
+      }).then(remoteSchedules => {
+        if (!remoteSchedules) return; // 바뀐 것 없음 또는 네트워크 오류 → 로컬 유지
         // 조회하는 동안 이 기기에서 저장했다면 오래된 서버 목록이므로 버린다(연속 입력 중 방금 입력한 일정이 사라지는 문제)
         if (scheduleSaveGenRef.current !== genAtStart) return;
         if (localStorage.getItem("iphone-calendar-schedule-pending") === "true") return;
