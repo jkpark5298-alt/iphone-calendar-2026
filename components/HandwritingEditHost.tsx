@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { HandwritingModal } from "./HandwritingModal";
-import { HANDWRITING_EDIT_EVENT, loadInk, type HandwritingEditDetail, type InkData } from "../lib/handwritingInk";
+import { HANDWRITING_EDIT_EVENT, handwritingDrawnSize, loadInk, type HandwritingEditDetail, type InkData } from "../lib/handwritingInk";
 import { INLINE_IMG_WIDTH_VAR, applyInlineImageDisplaySize } from "../lib/richImageSlots";
 
 /**
@@ -41,12 +41,20 @@ export function HandwritingEditHost() {
           return;
         }
         const resizedWidth = frame.dataset.resized === "1" ? parseFloat(frame.style.getPropertyValue(INLINE_IMG_WIDTH_VAR)) : NaN;
+        // 손글씨는 쓴 크기 대비 지금 보이는 배율을 새 그림에도 적용한다(덧쓴 만큼 커지고, 줄여 둔 비율은 유지)
+        const oldDrawn = handwritingDrawnSize(img.getAttribute("src"));
+        const newDrawn = handwritingDrawnSize(src);
+        const editorWidth = editor.clientWidth || Infinity;
         const commit = () => editor.dispatchEvent(new Event("input", { bubbles: true }));
         img.addEventListener(
           "load",
           () => {
             // 크기를 직접 정해 둔 그림이면 가로는 그대로 두고 새 그림 비율에 맞춰 세로만 바꾼다
-            if (Number.isFinite(resizedWidth) && img.naturalWidth > 0) {
+            if (Number.isFinite(resizedWidth) && oldDrawn && newDrawn) {
+              const scale = resizedWidth / oldDrawn.w;
+              const width = Math.min(newDrawn.w * scale, editorWidth);
+              applyInlineImageDisplaySize(frame, width, (width * newDrawn.h) / newDrawn.w);
+            } else if (Number.isFinite(resizedWidth) && img.naturalWidth > 0) {
               applyInlineImageDisplaySize(frame, resizedWidth, (resizedWidth * img.naturalHeight) / img.naturalWidth);
             }
             commit();

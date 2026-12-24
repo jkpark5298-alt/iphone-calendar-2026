@@ -15093,3 +15093,14 @@ body {
 .generalInfoRichTextEditor .rich-inline-img-tool.is-hidden {
   display: none !important;
 }
+
+/* 손글씨 그림: 누르면 오른쪽 아래 모서리 손잡이가 보이고 끌어서 크기를 바꾼다(비율 유지) */
+.generalInfoRichTextEditor .is-handwriting.is-image-selected > .rich-inline-img-resize[data-axis="both"] {
+  display: block !important;
+}
+.generalInfoRichTextEditor .is-handwriting > .rich-inline-img-resize[data-axis="both"]::before {
+  border-color: #2563eb !important;
+  box-shadow: none !important;
+  width: 18px !important;
+  height: 18px !important;
+}

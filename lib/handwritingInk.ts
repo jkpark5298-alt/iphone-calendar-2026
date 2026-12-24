@@ -25,10 +25,20 @@ export function isHandwritingImage(src: string | null | undefined) {
   return inkUrlForImage(src) !== null;
 }
 
+/** 손글씨 창에서 쓴 크기(화면 px). 파일 이름 끝의 -w264h181 에서 읽는다. 예전 파일이면 null */
+export function handwritingDrawnSize(src: string | null | undefined): { w: number; h: number } | null {
+  const matched = /-w(\d+)h(\d+)\.png(\?|$)/.exec(String(src || ""));
+  if (!matched) return null;
+  const w = Number(matched[1]);
+  const h = Number(matched[2]);
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
 /** 그림과 획 정보를 올리고 그림 주소를 돌려준다. 서버가 없거나 실패하면 예외. */
 export async function uploadHandwriting(png: Blob, ink: InkData): Promise<string> {
   if (!isSupabaseConfigured || !supabase) throw new Error("저장소가 설정되지 않았습니다.");
-  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  // 이름 끝에 쓴 크기를 붙여 둔다 → 본문에 넣을 때 그 크기로 자리 잡는다(handwritingDrawnSize)
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-w${Math.max(1, Math.round(ink.w))}h${Math.max(1, Math.round(ink.h))}`;
   const base = `${HANDWRITING_FOLDER}/${id}`;
   const bucket = supabase.storage.from(HANDWRITING_BUCKET);
   // 획 정보를 먼저 올린다: 그림만 있고 획이 없으면 「손글씨 수정」을 눌러도 열 수 없다

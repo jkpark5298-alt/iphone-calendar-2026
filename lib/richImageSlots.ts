@@ -4,7 +4,7 @@
  * Photos enter that slot from the camera, the album, or a paste.
  */
 
-import { HANDWRITING_EDIT_EVENT, isHandwritingImage } from "./handwritingInk";
+import { HANDWRITING_EDIT_EVENT, handwritingDrawnSize, isHandwritingImage } from "./handwritingInk";
 
 export const INLINE_IMG_CLASS = "rich-inline-img";
 export const INLINE_IMG_WRAP_CLASS = "rich-inline-img-wrap";
@@ -83,7 +83,7 @@ export function applyInlineImageDisplaySize(frame: HTMLElement, widthPx: number,
     img.style.setProperty("height", "100%", "important");
     img.style.setProperty("max-width", "100%", "important");
     img.style.setProperty("max-height", "none", "important");
-    img.style.setProperty("object-fit", inRow ? "cover" : "fill", "important");
+    img.style.setProperty("object-fit", inRow ? "cover" : frame.classList.contains("is-handwriting") ? "contain" : "fill", "important");
     img.setAttribute("draggable", "false");
   }
 }
@@ -218,8 +218,11 @@ export function stripTransientImageUiHtml(html: string) {
 function resizeHandleAtPoint(editor: HTMLElement, x: number, y: number) {
   // 「크기 조절」을 누른 사진의 손잡이만 본다. (예전에는 모든 사진의 손잡이가 항상 켜져 있어서
   //  아이폰에서 스크롤하거나 사진 근처를 누르기만 해도 크기가 바뀌었다.)
+  // 손글씨 그림은 한 번 눌러 선택하면 오른쪽 아래 모서리 손잡이가 바로 동작한다(선택 전 스크롤로는 바뀌지 않음).
   const handles = Array.from(
-    editor.querySelectorAll(`.${INLINE_IMG_RESIZE_MODE_CLASS} > .${INLINE_IMG_RESIZE_CLASS}`),
+    editor.querySelectorAll(
+      `.${INLINE_IMG_RESIZE_MODE_CLASS} > .${INLINE_IMG_RESIZE_CLASS}, .is-handwriting.${INLINE_IMG_SELECTED_CLASS} > .${INLINE_IMG_RESIZE_CLASS}[data-axis="both"]`,
+    ),
   ).reverse();
   for (const node of handles) {
     const rect = node.getBoundingClientRect();
@@ -263,11 +266,18 @@ function bindInlineImageResize(editor: HTMLElement) {
     startWidth: number;
     startHeight: number;
     maxWidth: number;
+    /** 손글씨 모서리: 가로세로 비율을 지킨다 */
+    keepRatio: boolean;
   } | null = null;
 
   const applyDrag = (clientX: number, clientY: number) => {
     if (!drag) return;
     const nextWidth = drag.axis === "y" ? drag.startWidth : drag.startWidth + (clientX - drag.startX);
+    if (drag.keepRatio) {
+      const width = clampInlineImageWidth(nextWidth, drag.maxWidth);
+      applyInlineImageDisplaySize(drag.frame, width, Math.max(20, (width * drag.startHeight) / drag.startWidth));
+      return;
+    }
     const nextHeight = drag.axis === "x" ? drag.startHeight : drag.startHeight + (clientY - drag.startY);
     applyInlineImageDisplaySize(
       drag.frame,
@@ -307,6 +317,7 @@ function bindInlineImageResize(editor: HTMLElement) {
       startWidth: Math.max(rect.width, MIN_INLINE_IMG_WIDTH),
       startHeight: Math.max(rect.height, MIN_INLINE_IMG_HEIGHT),
       maxWidth: frameMaxResizeWidth(editor, frame),
+      keepRatio: frame.classList.contains("is-handwriting") && resizeAxisOf(handle) === "both" && !frameInImageRow(frame),
     };
     return true;
   };
@@ -1061,5 +1072,32 @@ export function enhanceRichInlineImages(editor: HTMLElement | null) {
     ensureImageTools(frame);
     restoreInlineImageDisplaySize(frame);
   });
+  fitHandwritingImages(editor);
   bindInlineImageResize(editor);
+}
+
+/**
+ * 손글씨 그림 표시(is-handwriting)와 처음 크기.
+ * 처음 들어온 손글씨(data-hw-fit 없음)는 손글씨 창에서 쓴 크기로, 편집 칸보다 크면 칸 폭에 맞춰 비율대로 줄인다.
+ * 한 번 맞춘 뒤(사용자가 100%로 돌린 경우 포함)는 다시 바꾸지 않는다.
+ */
+function fitHandwritingImages(editor: HTMLElement) {
+  editor.querySelectorAll(INLINE_IMG_FRAME_SELECTOR).forEach((node) => {
+    const frame = node as HTMLElement;
+    const src = frame.querySelector("img")?.getAttribute("src");
+    if (!isHandwritingImage(src)) return;
+    const wasMarked = frame.classList.contains("is-handwriting");
+    frame.classList.add("is-handwriting");
+    if (frameInImageRow(frame)) return;
+    if (frame.dataset.hwFit !== "1" && frame.dataset.resized !== "1") {
+      const drawn = handwritingDrawnSize(src);
+      if (!drawn) return;
+      const width = Math.min(drawn.w, editorContentWidth(editor));
+      frame.dataset.hwFit = "1";
+      applyInlineImageDisplaySize(frame, width, (width * drawn.h) / drawn.w);
+      return;
+    }
+    // 저장된 크기를 비율 유지(contain)로 다시 적용 (불러온 직후 한 번)
+    if (!wasMarked && frame.dataset.resized === "1") restoreInlineImageDisplaySize(frame);
+  });
 }
