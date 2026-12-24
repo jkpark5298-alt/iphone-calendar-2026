@@ -44,6 +44,8 @@ import { EntryLookup, plainSnippet, type LookupHit } from "../components/EntryLo
 import { ThemeBoard } from "../components/ThemeBoard";
 import { InkNotesBoard } from "../components/InkNotesBoard";
 import { InkNotePagePicker } from "../components/InkNotePagePicker";
+import { DiaryTodoList } from "../components/DiaryTodoList";
+import { carryOverTodos, loadTodoCountsForMonth, probeDiaryTodos, todoDateKey, type TodoDayCount } from "../lib/diaryTodos";
 import { DriveStatusBadge } from "../components/DriveStatusBadge";
 import { appendHashtagToEditor } from "../lib/contentClass";
 import { HandwritingModal } from "../components/HandwritingModal";
@@ -690,6 +692,12 @@ export default function HomePage() {
   const [schedulePhotos, setSchedulePhotos] = useState<SchedulePhoto[]>([]);
   /** DB에 memo·photos 열이 있는지: null 확인 중 / false 없음(SQL 필요) / true 사용 가능 */
   const [scheduleExtrasReady, setScheduleExtrasReady] = useState<boolean | null>(null);
+  /** 할 일(diary_todos 표)이 준비됐는지. SQL 실행 전에는 할 일 칸·달력 표시를 숨긴다 */
+  const [todosReady, setTodosReady] = useState(false);
+  const [todoCounts, setTodoCounts] = useState<Record<string, TodoDayCount>>({});
+  /** 달력 아래에 펼친 할 일 날짜 (YYYY-MM-DD) */
+  const [todoPanelDate, setTodoPanelDate] = useState<string | null>(null);
+  const carriedTodayRef = useRef("");
   const scheduleSavingRef = useRef(false);
   const [scheduleNotice, setScheduleNotice] = useState<ScheduleQuickNotice>(null);
   const [diaryScheduleFormOpen, setDiaryScheduleFormOpen] = useState(false);
@@ -3238,6 +3246,47 @@ export default function HomePage() {
     }
   }
 
+  // 할 일: 표가 있으면 켜고, 지난날 못 한 일을 오늘로 자동으로 넘긴다(하루에 한 번, 날짜가 바뀌면 다시)
+  const todayTodoKey = todoDateKey(todayDefault.year ?? 2026, todayDefault.month, todayDefault.day);
+  useEffect(() => {
+    let cancelled = false;
+    void probeDiaryTodos().then(async (ready) => {
+      if (cancelled) return;
+      setTodosReady(ready);
+      if (!ready || carriedTodayRef.current === todayTodoKey) return;
+      carriedTodayRef.current = todayTodoKey;
+      try {
+        const moved = await carryOverTodos(todayTodoKey);
+        if (moved > 0 && !cancelled) setTodoCountsVersion((v) => v + 1);
+      } catch (error) {
+        carriedTodayRef.current = "";
+        console.warn("할 일 넘기기 실패", error);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [todayTodoKey]);
+
+  // 달력의 그 달 할 일 개수 (달을 바꾸거나 달력으로 돌아올 때)
+  const [todoCountsVersion, setTodoCountsVersion] = useState(0);
+  useEffect(() => {
+    if (!todosReady || view !== "calendar") return;
+    let cancelled = false;
+    void loadTodoCountsForMonth(currentYear, currentMonth)
+      .then((counts) => {
+        if (!cancelled) setTodoCounts(counts);
+      })
+      .catch((error) => console.warn("할 일 개수 불러오기 실패", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [todosReady, view, currentYear, currentMonth, todoCountsVersion]);
+
+  const updateTodoCount = useCallback((date: string, counts: TodoDayCount) => {
+    setTodoCounts((prev) => ({ ...prev, [date]: counts }));
+  }, []);
+
   // 일정에 메모·사진을 붙이려면 calendar_schedules에 memo·photos 열이 있어야 한다 (SQL 실행 후 사용 가능).
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
@@ -5361,6 +5410,8 @@ export default function HomePage() {
       const dayMarks = calendarMarks[k] || [];
       const pairLabel = showPartnerShifts ? getDualPairLabel(opsShiftOn(k), partnerCodeOn(currentMonth, day, currentYear)) : null;
       const isSelected = currentDay === day;
+      const dayTodoKey = todoDateKey(currentYear, currentMonth, day);
+      const dayTodo = todoCounts[dayTodoKey];
       cells.push(
         <div className={`day col-${col} ${redMarked ? "holiday-day" : ""} ${isToday ? "today-day" : ""} ${isSelected ? "selected-day" : ""} ${first + day - 1 < 7 ? "month-first-row" : ""} ${day === 1 ? "month-first-day" : ""}`} key={k}>
           <button
@@ -5372,6 +5423,19 @@ export default function HomePage() {
           <div className="day-top">
             {day === 1 && !isToday ? <span className="calendar-month-flag">{currentMonth}월</span> : null}
             <span className={`num ${redMarked ? "num-red" : ""} ${isToday ? "today-num" : ""} ${day === 1 ? "is-month-first" : ""}`}>{day}</span>
+            {todosReady && dayTodo && (dayTodo.left > 0 || dayTodo.done > 0) ? (
+              <button
+                type="button"
+                className={`todo-day-badge ${dayTodo.left > 0 ? "is-left" : "is-done"}${todoPanelDate === dayTodoKey ? " is-open" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setTodoPanelDate(prev => (prev === dayTodoKey ? null : dayTodoKey));
+                }}
+                aria-label={`${currentMonth}월 ${day}일 할 일 ${dayTodo.left > 0 ? `${dayTodo.left}개 남음` : "모두 끝냄"} · 달력 아래에 보기`}
+              >
+                {dayTodo.left > 0 ? `☐${dayTodo.left}` : "✓"}
+              </button>
+            ) : null}
             {dayMarks.length > 0 && (
               <div className="calendar-mark-list" aria-label={`${currentMonth}월 ${day}일 표시`}>
                 {dayMarks.slice(0, 4).map(mark => (
@@ -5616,6 +5680,19 @@ export default function HomePage() {
           {cells}
         </div>
         </div>
+        {todosReady && todoPanelDate && todoPanelDate.startsWith(`${currentYear}-${pad(currentMonth)}-`) && (() => {
+          const [, panelMonth, panelDay] = todoPanelDate.split("-").map(Number);
+          return (
+            <div className="todo-calendar-panel">
+              <div className="todo-calendar-panel-head">
+                <strong>{panelMonth}월 {panelDay}일 ({getWeekday(panelMonth, panelDay, currentYear)}) 할 일</strong>
+                <button type="button" className="soft-btn" onClick={() => openDiary(panelMonth, panelDay, currentYear)}>✍️ 일기장 열기</button>
+                <button type="button" className="soft-btn" onClick={() => setTodoPanelDate(null)} aria-label="할 일 닫기">✕</button>
+              </div>
+              <DiaryTodoList key={todoPanelDate} date={todoPanelDate} onCountsChange={updateTodoCount} collapsible={false} />
+            </div>
+          );
+        })()}
       </section>
     );
   }
@@ -5759,6 +5836,13 @@ export default function HomePage() {
             )}
           </div>
         </div>
+        {todosReady && (
+          <DiaryTodoList
+            key={todoDateKey(currentYear, currentMonth, currentDay)}
+            date={todoDateKey(currentYear, currentMonth, currentDay)}
+            onCountsChange={updateTodoCount}
+          />
+        )}
         {/* Text 입력 / 편집 (Builder FormatToolbar 이식) */}
         <div
           ref={diaryTextBoxRef}
