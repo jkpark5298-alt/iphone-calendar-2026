@@ -15094,6 +15094,11 @@ body {
   display: none !important;
 }
 
+/* 손글씨 그림은 한 줄을 혼자 차지한다(글자가 그림 옆에 붙지 않게) */
+.generalInfoRichTextEditor .rich-inline-img-wrap.is-handwriting:not(.rich-inline-img-row > .rich-inline-img-wrap) {
+  display: block !important;
+  margin: 6px 0 !important;
+}
 /* 손글씨 그림: 누르면 오른쪽 아래 모서리 손잡이가 보이고 끌어서 크기를 바꾼다(비율 유지) */
 .generalInfoRichTextEditor .is-handwriting.is-image-selected > .rich-inline-img-resize[data-axis="both"] {
   display: block !important;

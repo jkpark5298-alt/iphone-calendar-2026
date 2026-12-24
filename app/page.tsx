@@ -519,8 +519,18 @@ function extractUrls(text: string) {
   return Array.from(new Set(matches.map(value => value.replace(/[.,!?;:)]+$/g, ""))));
 }
 
+/** 본문 HTML → 글자만 (그림 주소·태그 속성이 링크로 잡히지 않게) */
+function htmlToPlainText(html: string) {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|h[1-6])>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&");
+}
+
 function HyperlinkPreview({ text }: { text: string }) {
-  const urls = extractUrls(text);
+  const urls = extractUrls(htmlToPlainText(text));
 
   if (!urls.length) return null;
 
